@@ -1,4 +1,4 @@
-import { ChapterPagesRepo } from './repositories/chapter-pages.repo.js';
+import { ChapterPagesRepo } from '../repositories/chapter-pages.repo.js';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
@@ -6,9 +6,9 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { vi } from 'vitest';
 import { ChapterPagesController } from './chapter-pages.controller.js';
-import { ChapterPagesService } from './chapter-pages.service.js';
-import { R2StorageService } from '../storage/r2-storage-service.js';
-import { makeCbz } from '../../../test/fixtures/cbz.js';
+import { ChapterPagesService } from '../services/chapter-pages.service.js';
+import { R2StorageService } from '../../storage/r2-storage-service.js';
+import { makeCbz } from '../../../../test/fixtures/cbz.js';
 
 describe('Chapter batch multipart', () => {
   let app: INestApplication<App>;

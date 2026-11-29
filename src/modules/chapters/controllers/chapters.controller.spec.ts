@@ -4,13 +4,13 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { vi } from 'vitest';
-import { BusinessException } from '../../common/exeptions/bussines.exeption.js';
-import { ErrorCode } from '../../common/filter/errors/error-code.js';
-import { GobalExeptionfilter } from '../../common/filter/gobal.exeption.js';
-import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
-import { ChapterService } from './chapter.service.js';
+import { BusinessException } from '../../../common/exeptions/bussines.exeption.js';
+import { ErrorCode } from '../../../common/filter/errors/error-code.js';
+import { GobalExeptionfilter } from '../../../common/filter/gobal.exeption.js';
+import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe.js';
+import { ChapterService } from '../services/chapter.service.js';
 import { ChapterController } from './chapters.controller.js';
-import { Chapters } from './chapters.entity.js';
+import { Chapters } from '../entities/chapters.entity.js';
 
 describe('ChapterController HTTP', () => {
   let app: INestApplication<App>;

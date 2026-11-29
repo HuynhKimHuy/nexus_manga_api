@@ -5,8 +5,8 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, type EntityManager } from 'typeorm';
-import { Chapters } from '../chapters.entity.js';
-import type { StoredPage } from '../chapter-pages.upload.js';
+import { Chapters } from '../entities/chapters.entity.js';
+import type { StoredPage } from '../types/chapter-page.type.js';
 
 @Injectable()
 export class ChapterPagesRepo {

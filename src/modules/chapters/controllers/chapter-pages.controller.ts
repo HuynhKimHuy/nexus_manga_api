@@ -12,16 +12,19 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
-import { ChapterPagesService } from './chapter-pages.service.js';
-import { MAX_CBZ_BYTES } from './chapter-pages.cbz.js';
-import { MAX_PAGE_BYTES, parseStartPage } from './chapter-pages.upload.js';
+import { ChapterPagesService } from '../services/chapter-pages.service.js';
+import { MAX_CBZ_BYTES } from '../utils/chapter-pages.cbz.js';
+import {
+  MAX_PAGE_BYTES,
+  parseStartPage,
+} from '../utils/chapter-pages.upload.js';
 import {
   ApiChapterPagesControllerDocs,
   ApiImportChapterPagesDocs,
   ApiListChapterPagesDocs,
   ApiUploadChapterPageDocs,
   ApiUploadChapterPagesDocs,
-} from './docs/chapter.swagger.js';
+} from '../docs/chapter.swagger.js';
 
 @Controller('mangas/:mangaId/chapters/:chapterId/pages')
 @ApiChapterPagesControllerDocs()

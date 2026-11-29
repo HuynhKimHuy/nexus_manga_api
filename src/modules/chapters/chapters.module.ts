@@ -1,13 +1,13 @@
 import { ChapterPagesRepo } from './repositories/chapter-pages.repo.js';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { Chapters } from './chapters.entity.js';
+import { Chapters } from './entities/chapters.entity.js';
 import { MangasModule } from '../mangas/mangas.module.js';
-import { ChapterService } from './chapter.service.js';
+import { ChapterService } from './services/chapter.service.js';
 import { ChapterRepo } from './repositories/chapters.repo.js';
-import { ChapterController } from './chapters.controller.js';
-import { ChapterPagesController } from './chapter-pages.controller.js';
-import { ChapterPagesService } from './chapter-pages.service.js';
+import { ChapterController } from './controllers/chapters.controller.js';
+import { ChapterPagesController } from './controllers/chapter-pages.controller.js';
+import { ChapterPagesService } from './services/chapter-pages.service.js';
 import { R2Module } from '../storage/r2.module.js';
 
 @Module({
