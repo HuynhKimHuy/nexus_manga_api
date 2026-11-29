@@ -1,12 +1,12 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { QueryFailedError } from 'typeorm';
-import { BusinessException } from '../../common/exeptions/bussines.exeption.js';
-import { ErrorCode } from '../../common/filter/errors/error-code.js';
-import { MangaRepo } from '../mangas/mangas.repo.js';
-import type { Chapters, ChapterStatus } from './chapters.entity.js';
-import type { CreateChapterDto } from './dto/create-chapter.dto.js';
-import type { UpdateChapterDto } from './dto/update-chapter.dto.js';
-import { ChapterRepo } from './repositories/chapters.repo.js';
+import { BusinessException } from '../../../common/exeptions/bussines.exeption.js';
+import { ErrorCode } from '../../../common/filter/errors/error-code.js';
+import { MangaRepo } from '../../mangas/mangas.repo.js';
+import type { Chapters, ChapterStatus } from '../entities/chapters.entity.js';
+import type { CreateChapterDto } from '../dto/create-chapter.dto.js';
+import type { UpdateChapterDto } from '../dto/update-chapter.dto.js';
+import { ChapterRepo } from '../repositories/chapters.repo.js';
 
 @Injectable()
 export class ChapterService {

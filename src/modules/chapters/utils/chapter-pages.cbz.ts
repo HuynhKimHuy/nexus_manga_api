@@ -6,7 +6,8 @@ import {
 import { posix } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { fromBufferPromise } from 'yauzl';
-import { MAX_PAGE_BYTES, type PageImage } from './chapter-pages.upload.js';
+import { MAX_PAGE_BYTES } from './chapter-pages.upload.js';
+import type { PageImage } from '../types/chapter-page.type.js';
 
 export const MAX_CBZ_BYTES = 100 * 1024 * 1024;
 const imageTypes: Record<string, string> = {

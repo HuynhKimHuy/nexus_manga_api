@@ -4,32 +4,35 @@
 
 Các đường dẫn dưới đây tính từ src/modules/chapters, trừ khi ghi rõ.
 
-| File                                                  | Công việc                                                                                                         |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| chapters.controller.ts                                | Nhận request tạo, xem, sửa, xóa chapter; lấy mangaId từ URL. PATCH status=published đi qua đây.                   |
-| chapter.service.ts                                    | Kiểm tra manga/chapter tồn tại, tạo draft, xử lý lỗi nghiệp vụ và gọi repository.                                 |
-| repositories/chapters.repo.ts                         | CRUD chapter; khóa chapter và kiểm tra trang liên tục, ready trước khi publish.                                   |
-| chapters.entity.ts                                    | Ánh xạ bảng tbl_chapters bằng TypeORM.                                                                            |
-| chapter-pages.controller.ts                           | Nhận multipart images/image, đọc tham số, giới hạn số file và gọi service. Khai báo Swagger.                      |
-| chapter-pages.upload.ts                               | Các giới hạn dùng chung, kiểu page, đọc startPage, sắp tên tự nhiên và kiểm tra chữ ký ảnh. Không truy cập DB/R2. |
-| chapter-pages.service.ts                              | Điều phối chuẩn bị ảnh → kiểm tra → upload R2 → lưu batch; dọn R2 khi lỗi; tạo response URL.                      |
-| repositories/chapter-pages.repo.ts                    | Kiểm tra chapter draft và số trang trống, lưu batch trong transaction, đọc trang theo thứ tự. Không gọi R2.       |
-| chapters.module.ts                                    | Đăng ký controller, service, repository và module R2.                                                             |
-| dto/create-chapter.dto.ts                             | Kiểm tra dữ liệu tạo chapter: số chương, tiêu đề, trạng thái.                                                     |
-| dto/update-chapter.dto.ts                             | Kiểm tra dữ liệu cập nhật chapter.                                                                                |
-| dto/pagination-query.dto.ts                           | Kiểm tra phân trang và lọc trạng thái.                                                                            |
-| dto/chapter-response.schema.ts                        | Mô tả response chapter và danh sách chapter.                                                                      |
-| ../storage/r2-client.provider.ts                      | Tạo S3 client kết nối Cloudflare R2.                                                                              |
-| ../storage/r2-storage-service.ts                      | Upload/xóa object, dựng URL public; có sẵn hàm ký URL và đọc metadata cho luồng khác.                             |
-| ../storage/r2.module.ts                               | Cung cấp client và storage service qua dependency injection.                                                      |
-| ../storage/type/r2.type.ts                            | Kiểu metadata object R2.                                                                                          |
-| ../../database/migrations/1795276383116-CreatePage.ts | Tạo bảng page, ràng buộc số trang duy nhất trong chapter và khóa ngoại.                                           |
-| chapter-pages.controller.spec.ts                      | Test multipart 50 ảnh, startPage, endpoint một ảnh và lỗi request.                                                |
-| chapter-pages.service.spec.ts                         | Test upload cùng repository với DB/R2 mock: sắp tên, lỗi, cleanup, conflict, đọc trang, publish.                  |
-| chapter.service.spec.ts                               | Test nghiệp vụ CRUD chapter.                                                                                      |
-| chapters.controller.spec.ts                           | Test HTTP CRUD chapter và kiểm tra chapter thuộc manga.                                                           |
-| dto/chapter.dto.spec.ts                               | Test validation DTO chapter.                                                                                      |
-| ../storage/r2-storage-service.spec.ts                 | Test cấu hình URL và ký upload R2.                                                                                |
+Thư mục gốc chỉ giữ `chapters.module.ts`. Controller nhận HTTP request, service điều phối nghiệp vụ, repository truy cập database, entity ánh xạ bảng, DTO kiểm tra dữ liệu, types khai báo kiểu dùng chung, utils xử lý ảnh/CBZ và docs mô tả Swagger. Test đặt cạnh file được kiểm tra.
+
+| File                                                  | Công việc                                                                                                   |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| controllers/chapters.controller.ts                    | Nhận request tạo, xem, sửa, xóa chapter; lấy mangaId từ URL. PATCH status=published đi qua đây.             |
+| services/chapter.service.ts                           | Kiểm tra manga/chapter tồn tại, tạo draft, xử lý lỗi nghiệp vụ và gọi repository.                           |
+| repositories/chapters.repo.ts                         | CRUD chapter; khóa chapter và kiểm tra trang liên tục, ready trước khi publish.                             |
+| entities/chapters.entity.ts                           | Ánh xạ bảng tbl_chapters bằng TypeORM.                                                                      |
+| controllers/chapter-pages.controller.ts               | Nhận multipart images/image, đọc tham số, giới hạn số file và gọi service. Khai báo Swagger.                |
+| utils/chapter-pages.upload.ts                         | Các giới hạn dùng chung, đọc startPage, sắp tên tự nhiên và kiểm tra chữ ký ảnh. Không truy cập DB/R2.      |
+| services/chapter-pages.service.ts                     | Điều phối chuẩn bị ảnh → kiểm tra → upload R2 → lưu batch; dọn R2 khi lỗi; tạo response URL.                |
+| repositories/chapter-pages.repo.ts                    | Kiểm tra chapter draft và số trang trống, lưu batch trong transaction, đọc trang theo thứ tự. Không gọi R2. |
+| types/chapter-page.type.ts                            | Kiểu ảnh đầu vào, response page và page lưu trong repository.                                               |
+| chapters.module.ts                                    | Đăng ký controller, service, repository và module R2.                                                       |
+| dto/create-chapter.dto.ts                             | Kiểm tra dữ liệu tạo chapter: số chương, tiêu đề, trạng thái.                                               |
+| dto/update-chapter.dto.ts                             | Kiểm tra dữ liệu cập nhật chapter.                                                                          |
+| dto/pagination-query.dto.ts                           | Kiểm tra phân trang và lọc trạng thái.                                                                      |
+| dto/chapter-response.schema.ts                        | Mô tả response chapter và danh sách chapter.                                                                |
+| ../storage/r2-client.provider.ts                      | Tạo S3 client kết nối Cloudflare R2.                                                                        |
+| ../storage/r2-storage-service.ts                      | Upload/xóa object, dựng URL public; có sẵn hàm ký URL và đọc metadata cho luồng khác.                       |
+| ../storage/r2.module.ts                               | Cung cấp client và storage service qua dependency injection.                                                |
+| ../storage/type/r2.type.ts                            | Kiểu metadata object R2.                                                                                    |
+| ../../database/migrations/1795276383116-CreatePage.ts | Tạo bảng page, ràng buộc số trang duy nhất trong chapter và khóa ngoại.                                     |
+| controllers/chapter-pages.controller.spec.ts          | Test multipart 50 ảnh, startPage, endpoint một ảnh và lỗi request.                                          |
+| services/chapter-pages.service.spec.ts                | Test upload cùng repository với DB/R2 mock: sắp tên, lỗi, cleanup, conflict, đọc trang, publish.            |
+| services/chapter.service.spec.ts                      | Test nghiệp vụ CRUD chapter.                                                                                |
+| controllers/chapters.controller.spec.ts               | Test HTTP CRUD chapter và kiểm tra chapter thuộc manga.                                                     |
+| dto/chapter.dto.spec.ts                               | Test validation DTO chapter.                                                                                |
+| ../storage/r2-storage-service.spec.ts                 | Test cấu hình URL và ký upload R2.                                                                          |
 
 ## Luồng sử dụng API
 
@@ -71,11 +74,11 @@ tuyên bố tăng tốc độ. Kiểm tra chữ ký ảnh hiện không thay th�
 
 ## Import CBZ
 
-- chapter-pages.cbz.ts: đọc archive, lọc metadata, kiểm tra CRC, giới hạn giải nén;
+- utils/chapter-pages.cbz.ts: đọc archive, lọc metadata, kiểm tra CRC, giới hạn giải nén;
   trả ảnh cho uploadBatch, không ghi file ra ổ đĩa.
-- chapter-pages.cbz.spec.ts: test CBZ thật, thư mục con, mã hóa, archive lỗi và giới hạn.
+- utils/chapter-pages.cbz.spec.ts: test CBZ thật, thư mục con, mã hóa, archive lỗi và giới hạn.
 - test/fixtures/cbz.ts (từ gốc repo): tạo ZIP fixture cho test, không dùng trong runtime.
-- chapter-pages.controller.ts: thêm POST /pages/import nhận field archive và startPage.
-- chapter-pages.service.ts: importCbz đọc archive rồi gọi uploadBatch; không nhân đôi luồng lưu.
+- controllers/chapter-pages.controller.ts: thêm POST /pages/import nhận field archive và startPage.
+- services/chapter-pages.service.ts: importCbz đọc archive rồi gọi uploadBatch; không nhân đôi luồng lưu.
 
 Không cần migration mới. Sau import, GET /pages để kiểm tra rồi publish như cũ.

@@ -11,21 +11,21 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { BusinessException } from '../../common/exeptions/bussines.exeption.js';
-import { ErrorCode } from '../../common/filter/errors/error-code.js';
-import { ChapterService } from './chapter.service.js';
+import { BusinessException } from '../../../common/exeptions/bussines.exeption.js';
+import { ErrorCode } from '../../../common/filter/errors/error-code.js';
+import { ChapterService } from '../services/chapter.service.js';
 import {
   createChapterBodySchema,
   type CreateChapterBodyDto,
-} from './dto/create-chapter.dto.js';
+} from '../dto/create-chapter.dto.js';
 import {
   chapterPaginationQuerySchema,
   type ChapterPaginationQueryDto,
-} from './dto/pagination-query.dto.js';
+} from '../dto/pagination-query.dto.js';
 import {
   updateChapterBodySchema,
   type UpdateChapterBodyDto,
-} from './dto/update-chapter.dto.js';
+} from '../dto/update-chapter.dto.js';
 import {
   ApiChapterControllerDocs,
   ApiCreateChapterDocs,
@@ -33,7 +33,7 @@ import {
   ApiGetChapterDocs,
   ApiListChaptersDocs,
   ApiUpdateChapterDocs,
-} from './docs/chapter.swagger.js';
+} from '../docs/chapter.swagger.js';
 
 @Controller('mangas/:mangaId/chapters')
 @ApiChapterControllerDocs()

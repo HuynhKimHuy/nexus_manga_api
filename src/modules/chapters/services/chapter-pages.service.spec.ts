@@ -1,10 +1,10 @@
-import { ChapterPagesRepo } from './repositories/chapter-pages.repo.js';
+import { ChapterPagesRepo } from '../repositories/chapter-pages.repo.js';
 import { describe, it, expect, vi } from 'vitest';
 import { DataSource, type Repository } from 'typeorm';
 import { ChapterPagesService } from './chapter-pages.service.js';
-import { R2StorageService } from '../storage/r2-storage-service.js';
-import { ChapterRepo } from './repositories/chapters.repo.js';
-import type { Chapters } from './chapters.entity.js';
+import { R2StorageService } from '../../storage/r2-storage-service.js';
+import { ChapterRepo } from '../repositories/chapters.repo.js';
+import type { Chapters } from '../entities/chapters.entity.js';
 
 function setup() {
   const manager = {

@@ -1,4 +1,3 @@
-
 import {
   Entity,
   Column,
@@ -11,17 +10,14 @@ import {
   Check,
 } from 'typeorm';
 
-import { Mangas } from '../mangas/mangas.entity.js';
+import { Mangas } from '../../mangas/mangas.entity.js';
 
 export type ChapterStatus = 'draft' | 'published';
 
 @Entity('tbl_chapters')
 @Unique('uq_chapters_manga_number', ['mangaId', 'number'])
 @Check('chk_chapters_number', '"number" > 0')
-@Check(
-  'chk_chapters_status',
-  `"status" IN ('draft', 'published')`,
-)
+@Check('chk_chapters_status', `"status" IN ('draft', 'published')`)
 export class Chapters {
   @PrimaryGeneratedColumn('uuid', {
     primaryKeyConstraintName: 'pk_chapters',
