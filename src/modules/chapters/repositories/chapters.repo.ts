@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, type DeleteResult, type UpdateResult } from 'typeorm';
-import { Chapters, type ChapterStatus } from '../chapters.entity.js';
+import { Chapters, type ChapterStatus } from '../entities/chapters.entity.js';
 import type { CreateChapterDto } from '../dto/create-chapter.dto.js';
 import type { UpdateChapterDto } from '../dto/update-chapter.dto.js';
 

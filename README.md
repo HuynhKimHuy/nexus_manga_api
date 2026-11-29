@@ -50,7 +50,7 @@ postgres` to start it again. Automatic restart is disabled.
 Build from the backend directory:
 
 ```bash
-docker build -f dockerfile -t nexus-manga-api .
+docker build -f Dockerfile -t nexus-manga-api .
 docker run --rm --env-file .env -p 3000:3000 nexus-manga-api
 ```
 
@@ -65,6 +65,44 @@ only production dependencies. Environment files are excluded from the image.
 Apply database migrations separately before starting the API; the existing
 `npm run migration:run` command runs from the backend directory with development
 dependencies installed and database connection variables set.
+
+## Production with Docker Compose
+
+Use the standalone `compose.prod.yaml` file from the backend directory:
+
+```bash
+cp .env.production.example .env.production
+# Fill in POSTGRES_PASSWORD and all R2 settings in .env.production.
+docker compose --env-file .env.production -f compose.prod.yaml config --quiet
+docker compose --env-file .env.production -f compose.prod.yaml up -d --build --wait
+```
+
+The stack starts PostgreSQL 18, waits for it to be ready, runs pending compiled
+migrations using the production image, then starts the API. A migration failure
+prevents the API from starting. The API uses the non-root user from the Dockerfile,
+has a `/health` healthcheck, and restarts automatically along with PostgreSQL.
+Container logs rotate at 10 MiB with three files per service.
+
+The API is published at `127.0.0.1:3000` by default. Nginx on the host accepts
+Internet requests and forwards them to `http://127.0.0.1:3000`. Keep
+`API_BIND_HOST=127.0.0.1` so the backend port is only accessible on the host.
+Change `PORT` for another host port and update the Nginx upstream accordingly;
+the container still listens on `3000`. PostgreSQL has no published host port. Its
+data persists in the `nexus-manga-production_postgres_data` volume, separate
+from the development stack. Uploaded images remain in the configured R2 bucket.
+The `/health` check verifies HTTP availability; it does not probe PostgreSQL or R2.
+
+After updating the source, run the same `up -d --build --wait` command to rebuild
+and apply new migrations. To inspect or stop the production stack:
+
+```bash
+docker compose --env-file .env.production -f compose.prod.yaml ps -a
+docker compose --env-file .env.production -f compose.prod.yaml logs --tail=100 api migrate
+docker compose --env-file .env.production -f compose.prod.yaml down
+```
+
+`down` keeps database data. Adding `-v` deletes the production database volume.
+The `.env.production` file is ignored by Git and excluded from the image.
 
 ## Database migrations
 

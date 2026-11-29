@@ -11,10 +11,10 @@ import { AppController } from '../app.controller.js';
 import { AppService } from '../app.service.js';
 import { MangaController } from '../modules/mangas/mangas.controller.js';
 import { MangaService } from '../modules/mangas/mangas.service.js';
-import { ChapterController } from '../modules/chapters/chapters.controller.js';
-import { ChapterService } from '../modules/chapters/chapter.service.js';
-import { ChapterPagesController } from '../modules/chapters/chapter-pages.controller.js';
-import { ChapterPagesService } from '../modules/chapters/chapter-pages.service.js';
+import { ChapterController } from '../modules/chapters/controllers/chapters.controller.js';
+import { ChapterService } from '../modules/chapters/services/chapter.service.js';
+import { ChapterPagesController } from '../modules/chapters/controllers/chapter-pages.controller.js';
+import { ChapterPagesService } from '../modules/chapters/services/chapter-pages.service.js';
 import { setupSwagger } from './swagger.config.js';
 
 describe('Swagger documentation', () => {

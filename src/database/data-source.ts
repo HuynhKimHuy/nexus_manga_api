@@ -5,6 +5,7 @@ import { DataSource } from 'typeorm';
 import { envFilePaths } from '../config/env.paths.js';
 import { envSchema } from '../config/env.schema.js';
 import { Mangas } from '../modules/mangas/mangas.entity.js';
+import { Chapters } from '../modules/chapters/entities/chapters.entity.js';
 
 for (const path of envFilePaths) {
   if (existsSync(path)) {
@@ -23,7 +24,7 @@ export default new DataSource({
   password: env.POSTGRES_PASSWORD,
   database: env.POSTGRES_DB,
 
-  entities: [Mangas],
+  entities: [Mangas, Chapters],
   synchronize: false,
   migrationsRun: false,
 

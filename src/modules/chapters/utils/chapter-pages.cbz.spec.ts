@@ -1,5 +1,5 @@
 import { readCbz } from './chapter-pages.cbz.js';
-import { makeCbz, pagePng } from '../../../test/fixtures/cbz.js';
+import { makeCbz, pagePng } from '../../../../test/fixtures/cbz.js';
 
 const archive = (buffer: Buffer, originalname = 'chapter.cbz') =>
   ({ buffer, originalname }) as Express.Multer.File;

@@ -1,11 +1,11 @@
 import { Test, type TestingModule } from '@nestjs/testing';
 import { QueryFailedError } from 'typeorm';
 import { vi } from 'vitest';
-import { makeManga } from '../../../test/fixtures/manga.js';
-import { MangaRepo } from '../mangas/mangas.repo.js';
+import { makeManga } from '../../../../test/fixtures/manga.js';
+import { MangaRepo } from '../../mangas/mangas.repo.js';
 import { ChapterService } from './chapter.service.js';
-import { Chapters } from './chapters.entity.js';
-import { ChapterRepo } from './repositories/chapters.repo.js';
+import { Chapters } from '../entities/chapters.entity.js';
+import { ChapterRepo } from '../repositories/chapters.repo.js';
 
 describe('ChapterService', () => {
   let module: TestingModule;

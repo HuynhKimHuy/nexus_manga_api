@@ -1,26 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import type { PageImage } from '../types/chapter-page.type.js';
 
 // PostgreSQL page_number is an integer; this is a storage bound, not a batch limit.
 export const MAX_PAGE_NUMBER = 2_147_483_647;
 export const MAX_PAGE_BYTES = 10 * 1024 * 1024;
-
-export type PageImage = Pick<
-  Express.Multer.File,
-  'originalname' | 'mimetype' | 'buffer'
->;
-
-export interface PageResponse {
-  id: string;
-  pageNumber: number;
-  url: string;
-  contentType: string;
-  sizeBytes: number;
-}
-
-export interface StoredPage extends PageResponse {
-  objectKey: string;
-}
 
 const filenameOrder = new Intl.Collator('en', {
   numeric: true,
