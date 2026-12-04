@@ -13,9 +13,9 @@ describe.skipIf(!postgresTestsEnabled)('AppController (e2e)', () => {
     app = await createPostgresTestApp();
   }, 30000);
 
-  it('/health (GET)', () => {
+  it('/api/v1/health (GET)', () => {
     return request(app.getHttpServer())
-      .get('/health')
+      .get('/api/v1/health')
       .expect(200)
       .expect(({ body }) => {
         expect(body.status).toBe('ok');
@@ -24,16 +24,16 @@ describe.skipIf(!postgresTestsEnabled)('AppController (e2e)', () => {
       });
   });
 
-  it('/ (GET)', () => {
+  it('/api/v1 (GET)', () => {
     return request(app.getHttpServer())
-      .get('/')
+      .get('/api/v1')
       .expect(200)
       .expect('Hello World!');
   });
 
-  it('/debug/db (GET)', () => {
+  it('/api/v1/debug/db (GET)', () => {
     return request(app.getHttpServer())
-      .get('/debug/db')
+      .get('/api/v1/debug/db')
       .expect(200)
       .expect([{ result: 1 }]);
   });

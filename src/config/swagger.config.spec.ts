@@ -15,6 +15,7 @@ import { ChapterController } from '../modules/chapters/controllers/chapters.cont
 import { ChapterService } from '../modules/chapters/services/chapter.service.js';
 import { ChapterPagesController } from '../modules/chapters/controllers/chapter-pages.controller.js';
 import { ChapterPagesService } from '../modules/chapters/services/chapter-pages.service.js';
+import { setupApp } from './app.config.js';
 import { setupSwagger } from './swagger.config.js';
 
 describe('Swagger documentation', () => {
@@ -39,6 +40,7 @@ describe('Swagger documentation', () => {
     app = module.createNestApplication<INestApplication<App>>({
       logger: false,
     });
+    setupApp(app);
     setupSwagger(app);
     await app.init();
     document = SwaggerModule.createDocument(
@@ -63,11 +65,11 @@ describe('Swagger documentation', () => {
       paths: document.paths,
     });
     const yaml = await request(server).get('/docs-yaml').expect(200);
-    expect(yaml.text).toContain('/mangas:');
+    expect(yaml.text).toContain('/api/v1/mangas:');
   });
 
   it('derives strict create and partial update bodies from the validation schemas', () => {
-    expect(document.paths['/mangas']?.post?.requestBody).toMatchObject({
+    expect(document.paths['/api/v1/mangas']?.post?.requestBody).toMatchObject({
       required: true,
       content: {
         'application/json': {
@@ -90,7 +92,9 @@ describe('Swagger documentation', () => {
         },
       },
     });
-    expect(document.paths['/mangas/{id}']?.patch?.requestBody).toMatchObject({
+    expect(
+      document.paths['/api/v1/mangas/{id}']?.patch?.requestBody,
+    ).toMatchObject({
       content: {
         'application/json': {
           schema: {
@@ -102,12 +106,12 @@ describe('Swagger documentation', () => {
       },
     });
     expect(
-      JSON.stringify(document.paths['/mangas/{id}']?.patch?.requestBody),
+      JSON.stringify(document.paths['/api/v1/mangas/{id}']?.patch?.requestBody),
     ).not.toContain('"required":[');
   });
 
   it('documents optional pagination defaults, limits, filters, and UUID IDs', () => {
-    expect(document.paths['/mangas']?.get?.parameters).toEqual(
+    expect(document.paths['/api/v1/mangas']?.get?.parameters).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           name: 'page',
@@ -143,7 +147,9 @@ describe('Swagger documentation', () => {
         }),
       ]),
     );
-    expect(document.paths['/mangas/{id}']?.get?.parameters).toContainEqual(
+    expect(
+      document.paths['/api/v1/mangas/{id}']?.get?.parameters,
+    ).toContainEqual(
       expect.objectContaining({
         name: 'id',
         in: 'path',
@@ -154,7 +160,7 @@ describe('Swagger documentation', () => {
   });
 
   it('describes actual success and error response formats', () => {
-    expect(document.paths['/mangas']?.post?.responses).toMatchObject({
+    expect(document.paths['/api/v1/mangas']?.post?.responses).toMatchObject({
       '201': {
         content: {
           'application/json': {
@@ -196,7 +202,9 @@ describe('Swagger documentation', () => {
       '409': { description: 'MANGA_SLUG_ALREADY_EXISTS' },
       '500': { description: 'INTERNAL_ERROR' },
     });
-    expect(document.paths['/mangas']?.get?.responses['200']).toMatchObject({
+    expect(
+      document.paths['/api/v1/mangas']?.get?.responses['200'],
+    ).toMatchObject({
       content: {
         'application/json': {
           schema: {
@@ -208,16 +216,21 @@ describe('Swagger documentation', () => {
         },
       },
     });
-    expect(document.paths['/mangas/{id}']?.get?.responses['404']).toMatchObject(
-      { description: 'MANGA_NOT_FOUND' },
-    );
+    expect(
+      document.paths['/api/v1/mangas/{id}']?.get?.responses['404'],
+    ).toMatchObject({ description: 'MANGA_NOT_FOUND' });
     expect(Object.keys(document.paths)).toEqual(
-      expect.arrayContaining(['/', '/debug/db', '/mangas', '/mangas/{id}']),
+      expect.arrayContaining([
+        '/api/v1',
+        '/api/v1/debug/db',
+        '/api/v1/mangas',
+        '/api/v1/mangas/{id}',
+      ]),
     );
   });
 
   it('keeps multipart documentation for cover, page batch, and CBZ import', () => {
-    expect(document.paths['/mangas/{id}/cover']?.post).toMatchObject({
+    expect(document.paths['/api/v1/mangas/{id}/cover']?.post).toMatchObject({
       requestBody: {
         content: {
           'multipart/form-data': {
@@ -230,7 +243,8 @@ describe('Swagger documentation', () => {
       },
     });
     expect(
-      document.paths['/mangas/{mangaId}/chapters/{chapterId}/pages']?.post,
+      document.paths['/api/v1/mangas/{mangaId}/chapters/{chapterId}/pages']
+        ?.post,
     ).toMatchObject({
       requestBody: {
         content: {
@@ -247,8 +261,9 @@ describe('Swagger documentation', () => {
       },
     });
     expect(
-      document.paths['/mangas/{mangaId}/chapters/{chapterId}/pages/import']
-        ?.post,
+      document.paths[
+        '/api/v1/mangas/{mangaId}/chapters/{chapterId}/pages/import'
+      ]?.post,
     ).toMatchObject({
       requestBody: {
         content: {

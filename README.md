@@ -80,7 +80,7 @@ docker compose --env-file .env.production -f compose.prod.yaml up -d --build --w
 The stack starts PostgreSQL 18, waits for it to be ready, runs pending compiled
 migrations using the production image, then starts the API. A migration failure
 prevents the API from starting. The API uses the non-root user from the Dockerfile,
-has a `/health` healthcheck, and restarts automatically along with PostgreSQL.
+has a `/api/v1/health` healthcheck, and restarts automatically along with PostgreSQL.
 Container logs rotate at 10 MiB with three files per service.
 
 The API is published at `127.0.0.1:3000` by default. Nginx on the host accepts
@@ -90,7 +90,7 @@ Change `PORT` for another host port and update the Nginx upstream accordingly;
 the container still listens on `3000`. PostgreSQL has no published host port. Its
 data persists in the `nexus-manga-production_postgres_data` volume, separate
 from the development stack. Uploaded images remain in the configured R2 bucket.
-The `/health` check verifies HTTP availability; it does not probe PostgreSQL or R2.
+The `/api/v1/health` check verifies HTTP availability; it does not probe PostgreSQL or R2.
 
 After updating the source, run the same `up -d --build --wait` command to rebuild
 and apply new migrations. To inspect or stop the production stack:
@@ -150,6 +150,9 @@ npm run test:e2e
 For formatting on save in VS Code, install the recommended
 `esbenp.prettier-vscode` extension. Workspace settings are provided for opening
 either the parent workspace or the backend directory.
+
+All API routes use the `/api/v1` prefix, for example `/api/v1/users` and `/api/v1/mangas`.
+Swagger remains available at `/docs`.
 
 ## Compile and run the project
 
