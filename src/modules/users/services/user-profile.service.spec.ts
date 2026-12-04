@@ -1,149 +1,124 @@
-import { QueryFailedError } from 'typeorm';
+import { DataSource, type EntityManager, type QueryRunner } from 'typeorm';
 import { vi } from 'vitest';
-import { User } from '../entities/user.entity.js';
-import { UserProfile } from '../entities/user-profile.entity.js';
+import { makeUser, makeUserProfile } from '../../../../test/fixtures/user.js';
 import { UserRepo } from '../repositories/user.repo.js';
 import { UserProfileRepo } from '../repositories/user-profile.repo.js';
+import { UserProfileVo } from '../vo/user-profile.vo.js';
 import { UserProfileService } from './user-profile.service.js';
 
-const userId = '550e8400-e29b-41d4-a716-446655440000';
-const profile = Object.assign(new UserProfile(), {
-  userId,
-  displayName: 'An',
-  bio: 'Bio',
-});
-const repository = {
+const user = makeUser();
+const profile = makeUserProfile();
+const users = { findByIdForUpdate: vi.fn<UserRepo['findByIdForUpdate']>() };
+const profiles = {
   findByUserId: vi.fn<UserProfileRepo['findByUserId']>(),
-  create: vi.fn<UserProfileRepo['create']>(),
-  updateByUserId: vi.fn<UserProfileRepo['updateByUserId']>(),
+  save: vi.fn<UserProfileRepo['save']>(),
 };
-const users = { findById: vi.fn<UserRepo['findById']>() };
+const database = new DataSource({ type: 'postgres' });
+const manager = {} as EntityManager;
+const runner = {
+  manager,
+  isReleased: false,
+  startTransaction: vi.fn(),
+  commitTransaction: vi.fn(),
+  rollbackTransaction: vi.fn(),
+  release: vi.fn(),
+};
 const service = new UserProfileService(
-  repository as unknown as UserProfileRepo,
+  profiles as unknown as UserProfileRepo,
   users as unknown as UserRepo,
+  database,
 );
 
 beforeEach(() => {
   vi.resetAllMocks();
-  users.findById.mockResolvedValue(Object.assign(new User(), { id: userId }));
-  repository.findByUserId.mockResolvedValue(null);
+  vi.spyOn(database, 'createQueryRunner').mockReturnValue(
+    runner as unknown as QueryRunner,
+  );
+  users.findByIdForUpdate.mockResolvedValue(user);
+  profiles.findByUserId.mockResolvedValue(null);
+  profiles.save.mockResolvedValue(profile);
 });
 
 describe('UserProfileService', () => {
-  it('validates and trims a new profile', async () => {
-    repository.create.mockResolvedValueOnce(profile);
+  it('creates the profile on the first update and returns a profile VO', async () => {
     await expect(
-      service.createUserProfile({ userId, displayName: ' An ' }),
-    ).resolves.toBe(profile);
-    expect(repository.create).toHaveBeenCalledWith({
-      userId,
-      displayName: 'An',
-    });
+      service.updateByUserId(user.id, { displayName: ' Nguyễn An ' }),
+    ).resolves.toEqual(new UserProfileVo(profile));
+    expect(users.findByIdForUpdate).toHaveBeenCalledWith(user.id, manager);
+    expect(profiles.findByUserId).toHaveBeenCalledWith(user.id, manager);
+    expect(profiles.save).toHaveBeenCalledWith(
+      { userId: user.id, displayName: 'Nguyễn An', avatarUrl: null, bio: null },
+      manager,
+    );
+    expect(runner.commitTransaction).toHaveBeenCalledOnce();
   });
 
-  it('rejects a profile for a missing user', async () => {
-    users.findById.mockResolvedValueOnce(null);
+  it('requires displayName only when creating the profile', async () => {
     await expect(
-      service.createUserProfile({ userId, displayName: 'An' }),
+      service.updateByUserId(user.id, { bio: 'Bio' }),
     ).rejects.toMatchObject({
-      code: 'USER_NOT_FOUND',
-      resourceId: userId,
-      status: 404,
+      code: 'VALIDATION_FAILED',
+      status: 400,
+      details: [{ field: 'displayName', message: expect.any(String) }],
     });
-    expect(repository.create).not.toHaveBeenCalled();
+    expect(profiles.save).not.toHaveBeenCalled();
+    expect(runner.rollbackTransaction).toHaveBeenCalledOnce();
   });
 
-  it('prevents overwriting an existing profile', async () => {
-    repository.findByUserId.mockResolvedValueOnce(profile);
+  it('rejects updates for missing users before accessing a profile', async () => {
+    users.findByIdForUpdate.mockResolvedValueOnce(null);
     await expect(
-      service.createUserProfile({ userId, displayName: 'New name' }),
-    ).rejects.toMatchObject({
-      code: 'USER_PROFILE_ALREADY_EXISTS',
-      status: 409,
-    });
-    expect(repository.create).not.toHaveBeenCalled();
+      service.updateByUserId(user.id, { displayName: 'An' }),
+    ).rejects.toMatchObject({ code: 'USER_NOT_FOUND', status: 404 });
+    expect(profiles.findByUserId).not.toHaveBeenCalled();
+    expect(profiles.save).not.toHaveBeenCalled();
   });
 
-  it('reports a missing profile on lookup and update', async () => {
-    await expect(service.findByUserId(userId)).rejects.toMatchObject({
+  it('preserves omitted fields and clears explicitly nullable values', async () => {
+    profiles.findByUserId.mockResolvedValueOnce(
+      makeUserProfile({
+        avatarUrl: 'https://example.com/avatar.png',
+        bio: 'Bio',
+      }),
+    );
+    await service.updateByUserId(user.id, { bio: null });
+    expect(profiles.save).toHaveBeenCalledWith(
+      {
+        userId: user.id,
+        displayName: profile.displayName,
+        avatarUrl: 'https://example.com/avatar.png',
+        bio: null,
+      },
+      manager,
+    );
+  });
+
+  it('validates empty updates before starting a transaction', async () => {
+    await expect(service.updateByUserId(user.id, {})).rejects.toThrow();
+    expect(runner.startTransaction).not.toHaveBeenCalled();
+  });
+
+  it('rolls back profile write failures without changing the account', async () => {
+    const error = new Error('Profile save failed');
+    profiles.save.mockRejectedValueOnce(error);
+    await expect(
+      service.updateByUserId(user.id, { displayName: 'An' }),
+    ).rejects.toBe(error);
+    expect(runner.rollbackTransaction).toHaveBeenCalledOnce();
+    expect(runner.commitTransaction).not.toHaveBeenCalled();
+    expect(runner.release).toHaveBeenCalledOnce();
+  });
+
+  it('returns ProfileVo and reports a profile not yet completed', async () => {
+    profiles.findByUserId
+      .mockResolvedValueOnce(profile)
+      .mockResolvedValueOnce(null);
+    await expect(service.findByUserId(user.id)).resolves.toEqual(
+      new UserProfileVo(profile),
+    );
+    await expect(service.findByUserId(user.id)).rejects.toMatchObject({
       code: 'USER_PROFILE_NOT_FOUND',
       status: 404,
-      resourceId: userId,
-    });
-    await expect(
-      service.updateByUserId(userId, { bio: null }),
-    ).rejects.toMatchObject({ code: 'USER_PROFILE_NOT_FOUND' });
-    expect(repository.updateByUserId).not.toHaveBeenCalled();
-  });
-
-  it('clears nullable fields and returns the saved profile', async () => {
-    const updated = Object.assign(new UserProfile(), profile, {
-      bio: null,
-      avatarUrl: null,
-    });
-    repository.findByUserId
-      .mockResolvedValueOnce(profile)
-      .mockResolvedValueOnce(updated);
-    repository.updateByUserId.mockResolvedValueOnce({
-      affected: 1,
-      raw: [],
-      generatedMaps: [],
-    });
-    await expect(
-      service.updateByUserId(userId, { bio: null, avatarUrl: null }),
-    ).resolves.toBe(updated);
-    expect(repository.updateByUserId).toHaveBeenCalledWith(userId, {
-      bio: null,
-      avatarUrl: null,
     });
   });
-
-  it('reports a profile deleted during an update', async () => {
-    repository.findByUserId.mockResolvedValueOnce(profile);
-    repository.updateByUserId.mockResolvedValueOnce({
-      affected: 0,
-      raw: [],
-      generatedMaps: [],
-    });
-    await expect(
-      service.updateByUserId(userId, { bio: null }),
-    ).rejects.toMatchObject({ code: 'USER_PROFILE_NOT_FOUND' });
-  });
-
-  it('rejects empty updates and invalid profiles before writing', async () => {
-    await expect(service.updateByUserId(userId, {})).rejects.toThrow();
-    await expect(
-      service.createUserProfile({ userId, displayName: ' ' }),
-    ).rejects.toThrow();
-    expect(repository.create).not.toHaveBeenCalled();
-    expect(repository.updateByUserId).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['23505', 'tbl_user_profiles_pkey', 'USER_PROFILE_ALREADY_EXISTS', 409],
-    ['23503', 'fk_user_profiles_user', 'USER_NOT_FOUND', 404],
-    ['23505', 'unrelated_constraint', undefined, undefined],
-    ['08006', undefined, undefined, undefined],
-  ])(
-    'handles database error %s on %s',
-    async (code, constraint, expectedCode, status) => {
-      const error = new QueryFailedError(
-        'SQL',
-        [],
-        Object.assign(new Error('DB error'), { code, constraint }),
-      );
-      repository.create.mockRejectedValueOnce(error);
-      const result = service.createUserProfile({ userId, displayName: 'An' });
-      if (expectedCode) {
-        await expect(result).rejects.toMatchObject({
-          code: expectedCode,
-          status,
-          resourceId: userId,
-          cause: error,
-        });
-      } else {
-        await expect(result).rejects.toBe(error);
-      }
-    },
-  );
 });

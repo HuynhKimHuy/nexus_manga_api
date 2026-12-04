@@ -1,58 +1,45 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, type EntityManager, type UpdateResult } from 'typeorm';
+import { Repository, type EntityManager } from 'typeorm';
 import { User } from '../entities/user.entity.js';
-
-import {
-  createUserSchema,
-  type CreateUserDto,
-} from '../dto/create-user.dto.js';
-import {
-  updateUserSchema,
-  type UpdateUserDto,
-} from '../dto/update-user.dto.js';
 
 @Injectable()
 export class UserRepo {
   constructor(
-    @InjectRepository(User)
-    private readonly userRepo: Repository<User>,
+    @InjectRepository(User) private readonly users: Repository<User>,
   ) {}
 
-  async findById(id: string): Promise<User | null> {
-    return this.userRepo.findOneBy({ id });
+  findById(id: string): Promise<User | null> {
+    return this.users.findOneBy({ id });
   }
 
-  async findByEmail(email: string): Promise<User | null> {
-    return this.userRepo.findOneBy({ email });
+  findByIdForUpdate(id: string, manager: EntityManager): Promise<User | null> {
+    return manager
+      .getRepository(User)
+      .findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
   }
 
-  async findByGoogleSub(googleSub: string): Promise<User | null> {
-    return this.userRepo.findOneBy({ googleSub });
+  findByEmail(email: string): Promise<User | null> {
+    return this.users.findOneBy({ email });
   }
 
-  async findByEmailWithPassword(email: string): Promise<User | null> {
-    return this.userRepo
+  findByGoogleSub(googleSub: string): Promise<User | null> {
+    return this.users.findOneBy({ googleSub });
+  }
+
+  findByEmailWithPassword(email: string): Promise<User | null> {
+    return this.users
       .createQueryBuilder('user')
       .addSelect('user.passwordHash')
       .where('user.email = :email', { email })
       .getOne();
   }
 
-  async findByIdWithProfile(id: string): Promise<User | null> {
-    return this.userRepo.findOne({
-      where: { id },
-      relations: { profile: true },
-    });
-  }
-
-  async create(data: CreateUserDto, manager?: EntityManager): Promise<User> {
-    const repository = manager ? manager.getRepository(User) : this.userRepo;
-    const user = repository.create(createUserSchema.parse(data));
-    return repository.save(user);
-  }
-
-  async updateById(id: string, data: UpdateUserDto): Promise<UpdateResult> {
-    return this.userRepo.update(id, updateUserSchema.parse(data));
+  create(
+    data: Pick<User, 'email' | 'passwordHash'>,
+    manager: EntityManager,
+  ): Promise<User> {
+    const repository = manager.getRepository(User);
+    return repository.save(repository.create(data));
   }
 }

@@ -1,46 +1,31 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, type EntityManager, type UpdateResult } from 'typeorm';
+import { Repository, type EntityManager } from 'typeorm';
 import { UserProfile } from '../entities/user-profile.entity.js';
-
-import {
-  createUserProfileSchema,
-  type CreateUserProfileDto,
-} from '../dto/create-user-profile.dto.js';
-import {
-  updateUserProfileSchema,
-  type UpdateUserProfileDto,
-} from '../dto/update-user-profile.dto.js';
 
 @Injectable()
 export class UserProfileRepo {
   constructor(
     @InjectRepository(UserProfile)
-    private readonly userProfileRepo: Repository<UserProfile>,
+    private readonly profiles: Repository<UserProfile>,
   ) {}
 
-  async findByUserId(userId: string): Promise<UserProfile | null> {
-    return this.userProfileRepo.findOneBy({ userId });
-  }
-
-  async create(
-    data: CreateUserProfileDto,
+  findByUserId(
+    userId: string,
     manager?: EntityManager,
-  ): Promise<UserProfile> {
+  ): Promise<UserProfile | null> {
     const repository = manager
       ? manager.getRepository(UserProfile)
-      : this.userProfileRepo;
-    const profile = repository.create(createUserProfileSchema.parse(data));
-    return repository.save(profile);
+      : this.profiles;
+    return repository.findOneBy({ userId });
   }
 
-  async updateByUserId(
-    userId: string,
-    data: UpdateUserProfileDto,
-  ): Promise<UpdateResult> {
-    return this.userProfileRepo.update(
-      { userId },
-      updateUserProfileSchema.parse(data),
-    );
+  async save(
+    data: Pick<UserProfile, 'userId' | 'displayName' | 'avatarUrl' | 'bio'>,
+    manager: EntityManager,
+  ): Promise<UserProfile> {
+    const repository = manager.getRepository(UserProfile);
+    await repository.save(repository.create(data));
+    return repository.findOneByOrFail({ userId: data.userId });
   }
 }

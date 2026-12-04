@@ -1,190 +1,228 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
+import { verify } from 'argon2';
+import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { DataSource, Like, QueryFailedError, type Repository } from 'typeorm';
 import { vi } from 'vitest';
 import { User } from '../src/modules/users/entities/user.entity.js';
 import { UserProfile } from '../src/modules/users/entities/user-profile.entity.js';
 import { UserService } from '../src/modules/users/services/user.service.js';
-import { UserProfileService } from '../src/modules/users/services/user-profile.service.js';
 import { UserProfileRepo } from '../src/modules/users/repositories/user-profile.repo.js';
+import { userVoSchema } from '../src/modules/users/vo/user.vo.js';
+import { userProfileVoSchema } from '../src/modules/users/vo/user-profile.vo.js';
 import {
   createPostgresTestApp,
   postgresTestsEnabled,
 } from './helpers/postgres-test-app.js';
 
-describe.skipIf(!postgresTestsEnabled)('User services (PostgreSQL 18)', () => {
-  let app: INestApplication<App>;
-  let database: DataSource;
-  let users: Repository<User>;
-  let profiles: Repository<UserProfile>;
-  let service: UserService;
-  const emailPrefix = `qa-${randomUUID()}-`;
-  const emailFor = (name: string) => `${emailPrefix}${name}@example.com`;
+describe.skipIf(!postgresTestsEnabled)(
+  'Account registration then profile completion (PostgreSQL 18)',
+  () => {
+    let app: INestApplication<App>;
+    let database: DataSource;
+    let users: Repository<User>;
+    let profiles: Repository<UserProfile>;
+    const emailPrefix = `qa-${randomUUID()}-`;
+    const emailFor = (name: string) => `${emailPrefix}${name}@example.com`;
+    const password = '  PasswordABC123  ';
 
-  beforeAll(async () => {
-    app = await createPostgresTestApp();
-    database = app.get(DataSource);
-    users = database.getRepository(User);
-    profiles = database.getRepository(UserProfile);
-    service = app.get(UserService);
-  }, 30000);
+    beforeAll(async () => {
+      app = await createPostgresTestApp();
+      database = app.get(DataSource);
+      users = database.getRepository(User);
+      profiles = database.getRepository(UserProfile);
+    }, 30000);
 
-  afterEach(async () => {
-    vi.restoreAllMocks();
-    if (!database?.isInitialized) return;
-    // Delete only records owned by this suite, in foreign-key order.
-    await database.query(
-      'DELETE FROM tbl_user_profiles WHERE user_id IN (SELECT id FROM tbl_users WHERE email LIKE $1)',
-      [`${emailPrefix}%`],
-    );
-    await users.delete({ email: Like(`${emailPrefix}%`) });
-  });
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      if (!database?.isInitialized) return;
+      await database.query(
+        'DELETE FROM tbl_user_profiles WHERE user_id IN (SELECT id FROM tbl_users WHERE email LIKE $1)',
+        [`${emailPrefix}%`],
+      );
+      await users.delete({ email: Like(`${emailPrefix}%`) });
+    });
 
-  afterAll(async () => {
-    await app?.close();
-  });
+    afterAll(async () => {
+      await app?.close();
+    });
 
-  it('commits a user and profile with defaults and returns only approved fields', async () => {
-    const email = emailFor('defaults');
-    const result = await service.createUser({
-      email,
-      passwordHash: 'already-hashed-password',
-      googleSub: `${emailPrefix}GoogleSubjectABC`,
+    it('registers only an account, then completes and updates the profile in separate requests', async () => {
+      const email = emailFor('steps');
+      const registration = await request(app.getHttpServer())
+        .post('/api/v1/users')
+        .send({ email: ` ${email.toUpperCase()} `, password })
+        .expect(201);
+      expect(userVoSchema.safeParse(registration.body).success).toBe(true);
+      expect(registration.body).toMatchObject({
+        email,
+        role: 'USER',
+        status: 'ACTIVE',
+        emailVerifiedAt: null,
+      });
+      expect(registration.body).not.toHaveProperty('profile');
+      expect(registration.body).not.toHaveProperty('passwordHash');
+      const id = registration.body.id as string;
+      expect(await profiles.countBy({ userId: id })).toBe(0);
+      const stored = await app.get(UserService).findByEmailWithPassword(email);
+      expect(stored?.passwordHash).toMatch(/^\$argon2id\$/);
+      await expect(verify(stored!.passwordHash!, password)).resolves.toBe(true);
+      await request(app.getHttpServer())
+        .get(`/api/v1/users/${id}/profile`)
+        .expect(404);
+      const first = await request(app.getHttpServer())
+        .patch(`/api/v1/users/${id}/profile`)
+        .send({
+          displayName: ' Nguyễn An ',
+          avatarUrl: ' https://example.com/avatar.png ',
+          bio: ' Reader ',
+        })
+        .expect(200);
+      expect(userProfileVoSchema.safeParse(first.body).success).toBe(true);
+      expect(first.body).toMatchObject({
+        userId: id,
+        displayName: 'Nguyễn An',
+        bio: 'Reader',
+      });
+      expect(first.body).not.toHaveProperty('email');
+      const updated = await request(app.getHttpServer())
+        .patch(`/api/v1/users/${id}/profile`)
+        .send({ bio: null })
+        .expect(200);
+      expect(updated.body).toMatchObject({
+        displayName: 'Nguyễn An',
+        avatarUrl: 'https://example.com/avatar.png',
+        bio: null,
+      });
+      expect(await profiles.countBy({ userId: id })).toBe(1);
+      expect(
+        (
+          await request(app.getHttpServer())
+            .get(`/api/v1/users/${id}`)
+            .expect(200)
+        ).body,
+      ).toEqual(registration.body);
+      expect(
+        (
+          await request(app.getHttpServer())
+            .get(`/api/v1/users/${id}/profile`)
+            .expect(200)
+        ).body,
+      ).toEqual(updated.body);
     });
-    expect(await users.countBy({ email })).toBe(1);
-    expect(await profiles.countBy({ userId: result.id })).toBe(1);
-    expect(result).toMatchObject({
-      email,
-      role: 'USER',
-      status: 'ACTIVE',
-      emailVerifiedAt: null,
-    });
-    expect(result.profile).toMatchObject({
-      userId: result.id,
-      displayName: email.split('@')[0].slice(0, 100),
-      avatarUrl: null,
-      bio: null,
-    });
-    expect(result.createdAt).toBeInstanceOf(Date);
-    const expectedKeys = [
-      'id',
-      'email',
-      'role',
-      'status',
-      'emailVerifiedAt',
-      'createdAt',
-      'updatedAt',
-    ];
-    expect(Object.keys(result).sort()).toEqual(
-      [...expectedKeys, 'profile'].sort(),
-    );
-    const withProfile = await service.findByIdWithProfile(result.id);
-    expect(withProfile).toEqual(result);
-    expect(Object.keys(withProfile.profile!).sort()).toEqual(
-      [
-        'userId',
-        'displayName',
-        'avatarUrl',
-        'bio',
-        'createdAt',
-        'updatedAt',
-      ].sort(),
-    );
-    for (const lookup of [
-      service.findById(result.id),
-      service.findByEmail(email),
-      service.findByGoogleSub(`${emailPrefix}GoogleSubjectABC`),
-    ]) {
-      expect(Object.keys((await lookup)!).sort()).toEqual(expectedKeys.sort());
-    }
-    expect(await service.findByEmailWithPassword(email)).toMatchObject({
-      passwordHash: 'already-hashed-password',
-    });
-  });
 
-  it('rolls back the inserted user when the profile write fails in PostgreSQL', async () => {
-    const email = emailFor('rollback');
-    let attemptedUserId: string | undefined;
-    vi.spyOn(app.get(UserProfileRepo), 'create').mockImplementationOnce(
-      async (data, manager) => {
-        if (!manager)
-          throw new Error('Profile creation must use the transaction manager');
-        attemptedUserId = data.userId;
-        // Prove that the user insert happened and is visible inside this transaction.
-        expect(
-          await manager.getRepository(User).countBy({ id: data.userId }),
-        ).toBe(1);
-        // Force a real PostgreSQL NOT NULL failure during the profile insert.
-        await manager.query(
-          'INSERT INTO tbl_user_profiles (user_id, display_name) VALUES ($1, NULL)',
-          [data.userId],
-        );
-        throw new Error('The invalid profile insert should have failed');
-      },
-    );
-    const creation = service.createUser({ email });
-    await expect(creation).rejects.toBeInstanceOf(QueryFailedError);
-    await expect(creation).rejects.toMatchObject({
-      driverError: { code: '23502' },
+    it('requires displayName for the first profile update while keeping the registered account', async () => {
+      const user = await app
+        .get(UserService)
+        .register({ email: emailFor('first-name'), password });
+      const response = await request(app.getHttpServer())
+        .patch(`/api/v1/users/${user.id}/profile`)
+        .send({ bio: 'Bio' })
+        .expect(400);
+      expect(response.body.error).toMatchObject({
+        code: 'VALIDATION_FAILED',
+        details: [{ field: 'displayName', message: expect.any(String) }],
+      });
+      expect(await users.countBy({ id: user.id })).toBe(1);
+      expect(await profiles.countBy({ userId: user.id })).toBe(0);
+      await request(app.getHttpServer())
+        .patch(`/api/v1/users/${user.id}/profile`)
+        .send({ displayName: 'An' })
+        .expect(200);
     });
-    expect(attemptedUserId).toBeDefined();
-    expect(await users.countBy({ email })).toBe(0);
-    expect(await profiles.countBy({ userId: attemptedUserId! })).toBe(0);
-    // The rolled-back connection remains usable for subsequent creation.
-    const retry = await service.createUser({ email });
-    expect(await profiles.countBy({ userId: retry.id })).toBe(1);
-  });
 
-  it('commits exactly one user/profile pair for concurrent requests with the same email', async () => {
-    const email = emailFor('concurrent');
-    const results = await Promise.allSettled([
-      service.createUser({ email }, { displayName: 'First' }),
-      service.createUser({ email }, { displayName: 'Second' }),
-    ]);
-    expect(
-      results.filter((result) => result.status === 'fulfilled'),
-    ).toHaveLength(1);
-    const rejected = results.filter((result) => result.status === 'rejected');
-    expect(rejected).toHaveLength(1);
-    expect(rejected[0].reason).toMatchObject({
-      code: 'USER_EMAIL_ALREADY_EXISTS',
-      status: 409,
+    it('rejects profile and privileged fields during registration without creating an account', async () => {
+      const email = emailFor('invalid');
+      for (const body of [
+        { email },
+        { email, password, profile: { displayName: 'An' } },
+        { email, password, role: 'ADMIN' },
+      ]) {
+        await request(app.getHttpServer())
+          .post('/api/v1/users')
+          .send(body)
+          .expect(400);
+      }
+      expect(await users.countBy({ email })).toBe(0);
     });
-    const user = await users.findOneByOrFail({ email });
-    expect(await users.countBy({ email })).toBe(1);
-    expect(await profiles.countBy({ userId: user.id })).toBe(1);
-    // These are the only rows owned by this test, so no extra profile survived.
-    const ownedProfiles: { count: string }[] = await database.query(
-      'SELECT COUNT(*) AS count FROM tbl_user_profiles p JOIN tbl_users u ON u.id = p.user_id WHERE u.email LIKE $1',
-      [`${emailPrefix}%`],
-    );
-    expect(Number(ownedProfiles[0].count)).toBe(1);
-  });
 
-  it('prevents overwriting an existing profile and can backfill a legacy user', async () => {
-    const result = await service.createUser({ email: emailFor('existing') });
-    const profileService = app.get(UserProfileService);
-    await expect(
-      profileService.createUserProfile({
-        userId: result.id,
-        displayName: 'Overwrite',
-      }),
-    ).rejects.toMatchObject({
-      code: 'USER_PROFILE_ALREADY_EXISTS',
-      status: 409,
+    it('allows only one concurrent registration for an email and creates no profile', async () => {
+      const email = emailFor('concurrent-registration');
+      const results = await Promise.allSettled([
+        app.get(UserService).register({ email, password }),
+        app.get(UserService).register({ email, password }),
+      ]);
+      expect(
+        results.filter((result) => result.status === 'fulfilled'),
+      ).toHaveLength(1);
+      const failures = results.filter((result) => result.status === 'rejected');
+      expect(failures).toHaveLength(1);
+      expect(failures[0].reason).toMatchObject({
+        code: 'USER_EMAIL_ALREADY_EXISTS',
+        status: 409,
+      });
+      const user = await users.findOneByOrFail({ email });
+      expect(await users.countBy({ email })).toBe(1);
+      expect(await profiles.countBy({ userId: user.id })).toBe(0);
     });
-    expect(await profiles.findOneByOrFail({ userId: result.id })).toMatchObject(
-      result.profile!,
-    );
-    const legacyUser = await users.save(
-      users.create({ email: emailFor('legacy') }),
-    );
-    const backfilled = await profileService.createUserProfile({
-      userId: legacyUser.id,
-      displayName: '  Nguyễn An  ',
+
+    it('serializes concurrent first profile updates without duplicate rows or lost fields', async () => {
+      const user = await app
+        .get(UserService)
+        .register({ email: emailFor('concurrent-profile'), password });
+      const results = await Promise.all([
+        request(app.getHttpServer())
+          .patch(`/api/v1/users/${user.id}/profile`)
+          .send({ displayName: 'First', bio: 'Bio' }),
+        request(app.getHttpServer())
+          .patch(`/api/v1/users/${user.id}/profile`)
+          .send({
+            displayName: 'Second',
+            avatarUrl: 'https://example.com/avatar.png',
+          }),
+      ]);
+      expect(results.map((result) => result.status)).toEqual([200, 200]);
+      expect(await profiles.countBy({ userId: user.id })).toBe(1);
+      expect(await profiles.findOneByOrFail({ userId: user.id })).toMatchObject(
+        { bio: 'Bio', avatarUrl: 'https://example.com/avatar.png' },
+      );
     });
-    expect(backfilled.displayName).toBe('Nguyễn An');
-    expect(await profiles.countBy({ userId: legacyUser.id })).toBe(1);
-  });
-});
+
+    it('rolls back a failed profile transaction without rolling back registration', async () => {
+      const user = await app
+        .get(UserService)
+        .register({ email: emailFor('rollback-profile'), password });
+      const repository = app.get(UserProfileRepo);
+      const originalSave = repository.save.bind(repository);
+      vi.spyOn(repository, 'save').mockImplementationOnce(
+        async (data, manager) => {
+          await originalSave(data, manager);
+          await manager.query('SELECT 1 / 0');
+          throw new Error('PostgreSQL should have rejected division by zero');
+        },
+      );
+      const { UserProfileService } =
+        await import('../src/modules/users/services/user-profile.service.js');
+      await expect(
+        app
+          .get(UserProfileService)
+          .updateByUserId(user.id, { displayName: 'An' }),
+      ).rejects.toBeInstanceOf(QueryFailedError);
+      expect(await profiles.countBy({ userId: user.id })).toBe(0);
+      expect(await users.countBy({ id: user.id })).toBe(1);
+      await request(app.getHttpServer())
+        .patch(`/api/v1/users/${user.id}/profile`)
+        .send({ displayName: 'Retry' })
+        .expect(200);
+    });
+
+    it('rejects a profile update for a user that does not exist', async () => {
+      const response = await request(app.getHttpServer())
+        .patch(`/api/v1/users/${randomUUID()}/profile`)
+        .send({ displayName: 'An' })
+        .expect(404);
+      expect(response.body.error.code).toBe('USER_NOT_FOUND');
+    });
+  },
+);
