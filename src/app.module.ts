@@ -14,6 +14,9 @@ import { GobalExeptionfilter } from './common/filter/gobal.exeption.js';
 import { Chapters } from './modules/chapters/entities/chapters.entity.js';
 import { ChaptersModule } from './modules/chapters/chapters.module.js';
 import { R2Module } from './modules/storage/r2.module.js';
+import { User } from './modules/users/entities/user.entity.js';
+import { UserProfile } from './modules/users/entities/user-profile.entity.js';
+import { UsersModule } from './modules/users/users.module.js';
 
 @Module({
   imports: [
@@ -35,12 +38,13 @@ import { R2Module } from './modules/storage/r2.module.js';
         database: config.getOrThrow<string>('POSTGRES_DB'),
         synchronize: false,
         migrationsRun: false,
-        entities: [Mangas, Chapters],
+        entities: [Mangas, Chapters, User, UserProfile],
       }),
     }),
     MangasModule,
     ChaptersModule,
     R2Module,
+    UsersModule,
   ],
 
   controllers: [AppController],

@@ -27,6 +27,27 @@ export const ErrorCatalog = {
     message: 'Chapter number already exists for this manga',
   },
 
+  [ErrorCode.USER_NOT_FOUND]: {
+    status: HttpStatus.NOT_FOUND,
+    message: 'User not found',
+  },
+  [ErrorCode.USER_EMAIL_ALREADY_EXISTS]: {
+    status: HttpStatus.CONFLICT,
+    message: 'User email already exists',
+  },
+  [ErrorCode.USER_GOOGLE_SUB_ALREADY_EXISTS]: {
+    status: HttpStatus.CONFLICT,
+    message: 'Google account already linked to a user',
+  },
+  [ErrorCode.USER_PROFILE_NOT_FOUND]: {
+    status: HttpStatus.NOT_FOUND,
+    message: 'User profile not found',
+  },
+  [ErrorCode.USER_PROFILE_ALREADY_EXISTS]: {
+    status: HttpStatus.CONFLICT,
+    message: 'User profile already exists',
+  },
+
   [ErrorCode.BAD_REQUEST]: {
     status: HttpStatus.BAD_REQUEST,
     message: 'Bad request',
