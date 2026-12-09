@@ -39,9 +39,9 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
     await app?.close();
   });
 
-  it('E01 GET /mangas returns 200 and the seeded manga', async () => {
+  it('E01 GET /api/v1/mangas returns 200 and the seeded manga', async () => {
     const response = await request(app.getHttpServer())
-      .get('/mangas')
+      .get('/api/v1/mangas')
       .expect(200);
     expect(Array.isArray(response.body.data)).toBe(true);
     expect(response.body.data).toEqual(
@@ -57,9 +57,9 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
     });
   });
 
-  it('E02 GET /mangas/:id returns 200 for an existing UUID', async () => {
+  it('E02 GET /api/v1/mangas/:id returns 200 for an existing UUID', async () => {
     const response = await request(app.getHttpServer())
-      .get(`/mangas/${seeded.id}`)
+      .get(`/api/v1/mangas/${seeded.id}`)
       .expect(200);
     expect(response.body).toMatchObject({
       id: seeded.id,
@@ -68,9 +68,9 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
     });
   });
 
-  it('E03 GET /mangas/:id returns 404 for a missing UUID', async () => {
+  it('E03 GET /api/v1/mangas/:id returns 404 for a missing UUID', async () => {
     const response = await request(app.getHttpServer())
-      .get(`/mangas/${randomUUID()}`)
+      .get(`/api/v1/mangas/${randomUUID()}`)
       .expect(404);
     expect(response.body).toMatchObject({
       statusCode: 404,
@@ -81,16 +81,16 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
     expect(response.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  it('E04 GET /mangas/:id returns 400 for a malformed UUID', async () => {
+  it('E04 GET /api/v1/mangas/:id returns 400 for a malformed UUID', async () => {
     const response = await request(app.getHttpServer())
-      .get('/mangas/not-a-uuid')
+      .get('/api/v1/mangas/not-a-uuid')
       .expect(400);
     expect(response.body.error.code).toBe(ErrorCode.BAD_REQUEST);
     expect(response.body.error.details).toBeUndefined();
     expect(response.body.requestId).toBe(response.headers['x-request-id']);
   });
 
-  it('E05 POST /mangas returns 201 and persists the full validated DTO', async () => {
+  it('E05 POST /api/v1/mangas returns 201 and persists the full validated DTO', async () => {
     const dto = {
       title: '  Created manga  ',
       slug: `${slugPrefix}created`,
@@ -101,7 +101,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
       releaseYear: 2026,
     };
     const response = await request(app.getHttpServer())
-      .post('/mangas')
+      .post('/api/v1/mangas')
       .send(dto)
       .expect(201);
     const persisted = await repository.findOneByOrFail({ slug: dto.slug });
@@ -117,10 +117,10 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
     expect(persisted.updatedAt).toBeInstanceOf(Date);
   });
 
-  it('E06 POST /mangas applies database defaults when optional fields are omitted', async () => {
+  it('E06 POST /api/v1/mangas applies database defaults when optional fields are omitted', async () => {
     const dto = { title: 'Minimal manga', slug: `${slugPrefix}minimal` };
     const response = await request(app.getHttpServer())
-      .post('/mangas')
+      .post('/api/v1/mangas')
       .send(dto)
       .expect(201);
     expect(response.body).toMatchObject({
@@ -143,11 +143,11 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
     ['fractional releaseYear', { releaseYear: 2026.5 }],
     ['unauthorized field', { views: '999' }],
   ])(
-    'E07 POST /mangas returns 400 for %s without inserting',
+    'E07 POST /api/v1/mangas returns 400 for %s without inserting',
     async (_name, patch) => {
       const before = await repository.count();
       const response = await request(app.getHttpServer())
-        .post('/mangas')
+        .post('/api/v1/mangas')
         .send({
           title: 'Invalid manga',
           slug: `${slugPrefix}invalid`,
@@ -163,7 +163,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
 
   it('E08 duplicate slug returns 409 MANGA_SLUG_ALREADY_EXISTS and leaves the original row intact', async () => {
     const response = await request(app.getHttpServer())
-      .post('/mangas')
+      .post('/api/v1/mangas')
       .send({ title: 'Duplicate manga', slug: seeded.slug })
       .expect(409);
     expect(response.body.error).toEqual({
@@ -191,7 +191,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
 
   it('E10 reports all invalid DTO fields with structured details', async () => {
     const response = await request(app.getHttpServer())
-      .post('/mangas')
+      .post('/api/v1/mangas')
       .send({
         title: 123,
         slug: 'INVALID',
@@ -212,7 +212,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
 
   it('E11 reports missing required fields', async () => {
     const response = await request(app.getHttpServer())
-      .post('/mangas')
+      .post('/api/v1/mangas')
       .send({})
       .expect(400);
     expect(response.body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
@@ -234,7 +234,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
     );
     vi.spyOn(app.get(MangaService), 'findById').mockRejectedValueOnce(error);
     const response = await request(app.getHttpServer())
-      .get(`/mangas/${seeded.id}?token=private-query-token`)
+      .get(`/api/v1/mangas/${seeded.id}?token=private-query-token`)
       .expect(500);
     const requestId = response.headers['x-request-id'];
     expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
@@ -246,7 +246,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
       },
       requestId,
       timestamp: expect.any(String),
-      path: `/mangas/${seeded.id}`,
+      path: `/api/v1/mangas/${seeded.id}`,
     });
     expect(JSON.stringify(response.body)).not.toMatch(
       /stack|cause|private-|SQL/,
@@ -265,7 +265,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
       repository.create({ title: 'Other manga', slug: `${slugPrefix}other` }),
     );
     const response = await request(app.getHttpServer())
-      .patch(`/mangas/${other.id}`)
+      .patch(`/api/v1/mangas/${other.id}`)
       .send({ slug: seeded.slug })
       .expect(409);
     expect(response.body.error.code).toBe(ErrorCode.MANGA_SLUG_ALREADY_EXISTS);
@@ -279,7 +279,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
 
   it('E14 invalid pagination returns 400 VALIDATION_FAILED', async () => {
     const response = await request(app.getHttpServer())
-      .get('/mangas?page=0&limit=100')
+      .get('/api/v1/mangas?page=0&limit=100')
       .expect(400);
     expect(response.body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
     expect(response.body.error.details).toEqual([
@@ -290,7 +290,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
 
   it('E15 empty PATCH reports a root validation error', async () => {
     const response = await request(app.getHttpServer())
-      .patch(`/mangas/${seeded.id}`)
+      .patch(`/api/v1/mangas/${seeded.id}`)
       .send({})
       .expect(400);
     expect(response.body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
@@ -301,7 +301,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
 
   it('E16 valid PATCH keeps the success contract and database changes', async () => {
     const response = await request(app.getHttpServer())
-      .patch(`/mangas/${seeded.id}`)
+      .patch(`/api/v1/mangas/${seeded.id}`)
       .send({ title: ' Updated title ' })
       .expect(200);
     expect(response.body).toMatchObject({
@@ -316,7 +316,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
 
   it('E17 successful requests have a server-owned X-Request-ID', async () => {
     const response = await request(app.getHttpServer())
-      .get(`/mangas/${seeded.id}`)
+      .get(`/api/v1/mangas/${seeded.id}`)
       .set('X-Request-ID', 'untrusted-id')
       .expect(200);
     expect(response.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);

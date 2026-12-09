@@ -1,16 +1,19 @@
-import { Test, TestingModule } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { vi } from 'vitest';
 import { AppController } from './app.controller.js';
-import { AppService } from './app.service.js';
+import { AppService, type DatabaseHealthResult } from './app.service.js';
+
+const createQueryMock = () =>
+  vi.fn<(sql: string) => Promise<DatabaseHealthResult[]>>();
 
 describe('AppController', () => {
   let appController: AppController;
   let app: TestingModule;
-  let query: ReturnType<typeof vi.fn>;
+  let query: ReturnType<typeof createQueryMock>;
 
   beforeEach(async () => {
-    query = vi.fn();
+    query = createQueryMock();
     app = await Test.createTestingModule({
       controllers: [AppController],
       providers: [AppService, { provide: DataSource, useValue: { query } }],
@@ -57,5 +60,20 @@ describe('AppController', () => {
       await expect(appController.checkDb()).rejects.toBe(error);
       expect(query).toHaveBeenCalledExactlyOnceWith('SELECT 1 as result');
     });
+
+    it.each([
+      { name: 'empty result', result: [] },
+      { name: 'unexpected result value', result: [{ result: 0 }] },
+    ])(
+      'should reject an invalid database health result: $name',
+      async ({ result }) => {
+        query.mockResolvedValueOnce(result);
+
+        await expect(appController.checkDb()).rejects.toThrow(
+          'Database health check failed',
+        );
+        expect(query).toHaveBeenCalledExactlyOnceWith('SELECT 1 as result');
+      },
+    );
   });
 });
