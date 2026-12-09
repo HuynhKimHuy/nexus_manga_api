@@ -6,6 +6,8 @@ import { envFilePaths } from '../config/env.paths.js';
 import { envSchema } from '../config/env.schema.js';
 import { Mangas } from '../modules/mangas/mangas.entity.js';
 import { Chapters } from '../modules/chapters/entities/chapters.entity.js';
+import { User } from '../modules/users/entities/user.entity.js';
+import { UserProfile } from '../modules/users/entities/user-profile.entity.js';
 
 for (const path of envFilePaths) {
   if (existsSync(path)) {
@@ -24,7 +26,7 @@ export default new DataSource({
   password: env.POSTGRES_PASSWORD,
   database: env.POSTGRES_DB,
 
-  entities: [Mangas, Chapters],
+  entities: [Mangas, Chapters, User, UserProfile],
   synchronize: false,
   migrationsRun: false,
 
