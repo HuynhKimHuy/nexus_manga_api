@@ -11,7 +11,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { BusinessException } from '../../../common/exeptions/bussines.exeption.js';
+import { BusinessException } from '../../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../../common/filter/errors/error-code.js';
 import { ChapterService } from '../services/chapter.service.js';
 import {

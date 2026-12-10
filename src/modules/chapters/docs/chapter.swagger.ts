@@ -1,6 +1,15 @@
+import { ApiMultipartBody } from '../../../common/swagger/api-multipart-body.decorator.js';
+import { z } from 'zod';
+import {
+  pageResponseSchema,
+  batchPagesResponseSchema,
+} from '../dto/page-response.dto.js';
+import {
+  apiSuccessResponseSchema,
+  apiPaginatedResponseSchema,
+} from '../../../common/response/api-response.js';
 import { applyDecorators } from '@nestjs/common';
 import {
-  ApiBody,
   ApiConsumes,
   ApiConflictResponse,
   ApiCreatedResponse,
@@ -16,7 +25,7 @@ import { apiErrorResponseSchema } from '../../../common/filter/errors/api-error.
 import {
   chapterResponseSchema,
   paginatedChaptersResponseSchema,
-} from '../dto/chapter-response.schema.js';
+} from '../dto/chapter-response.dto.js';
 
 export function ApiChapterControllerDocs() {
   return applyDecorators(
@@ -35,7 +44,11 @@ export function ApiListChaptersDocs() {
     ApiOperation({
       summary: 'List chapters of a manga with pagination and status filter',
     }),
-    ApiOkResponse({ standardSchema: paginatedChaptersResponseSchema }),
+    ApiOkResponse({
+      standardSchema: apiPaginatedResponseSchema(
+        paginatedChaptersResponseSchema.shape.data,
+      ),
+    }),
   );
 }
 
@@ -43,7 +56,9 @@ export function ApiGetChapterDocs() {
   return applyDecorators(
     ApiOperation({ summary: 'Get a chapter of a manga' }),
     ApiParam({ name: 'id', format: 'uuid', description: 'Chapter UUID' }),
-    ApiOkResponse({ standardSchema: chapterResponseSchema }),
+    ApiOkResponse({
+      standardSchema: apiSuccessResponseSchema(chapterResponseSchema),
+    }),
   );
 }
 
@@ -54,7 +69,9 @@ export function ApiCreateChapterDocs() {
       description:
         'Manga ID comes from the URL. Number is a decimal string. Status defaults to draft.',
     }),
-    ApiCreatedResponse({ standardSchema: chapterResponseSchema }),
+    ApiCreatedResponse({
+      standardSchema: apiSuccessResponseSchema(chapterResponseSchema),
+    }),
     ApiConflictResponse({
       description: 'CHAPTER_NUMBER_ALREADY_EXISTS',
       standardSchema: apiErrorResponseSchema,
@@ -69,7 +86,9 @@ export function ApiUpdateChapterDocs() {
       description: 'Provide at least one field. Manga ID comes from the URL.',
     }),
     ApiParam({ name: 'id', format: 'uuid', description: 'Chapter UUID' }),
-    ApiOkResponse({ standardSchema: chapterResponseSchema }),
+    ApiOkResponse({
+      standardSchema: apiSuccessResponseSchema(chapterResponseSchema),
+    }),
     ApiConflictResponse({
       description: 'CHAPTER_NUMBER_ALREADY_EXISTS',
       standardSchema: apiErrorResponseSchema,
@@ -86,14 +105,17 @@ export function ApiDeleteChapterDocs() {
 }
 
 export function ApiChapterPagesControllerDocs() {
-  return applyDecorators(ApiTags('Chapter pages'));
+  return applyDecorators(ApiTags('Chapter pages'), ApiCommonErrors());
 }
 
 export function ApiUploadChapterPagesDocs() {
   return applyDecorators(
     ApiOperation({ summary: 'Upload pages sorted naturally by filename' }),
+    ApiCreatedResponse({
+      standardSchema: apiSuccessResponseSchema(batchPagesResponseSchema),
+    }),
     ApiConsumes('multipart/form-data'),
-    ApiBody({
+    ApiMultipartBody({
       schema: {
         type: 'object',
         required: ['images'],
@@ -112,8 +134,11 @@ export function ApiUploadChapterPagesDocs() {
 export function ApiImportChapterPagesDocs() {
   return applyDecorators(
     ApiOperation({ summary: 'Import CBZ pages into a draft chapter' }),
+    ApiCreatedResponse({
+      standardSchema: apiSuccessResponseSchema(batchPagesResponseSchema),
+    }),
     ApiConsumes('multipart/form-data'),
-    ApiBody({
+    ApiMultipartBody({
       schema: {
         type: 'object',
         required: ['archive'],
@@ -129,8 +154,11 @@ export function ApiImportChapterPagesDocs() {
 export function ApiUploadChapterPageDocs() {
   return applyDecorators(
     ApiOperation({ summary: 'Upload a page at an explicit reading position' }),
+    ApiCreatedResponse({
+      standardSchema: apiSuccessResponseSchema(pageResponseSchema),
+    }),
     ApiConsumes('multipart/form-data'),
-    ApiBody({
+    ApiMultipartBody({
       schema: {
         type: 'object',
         required: ['image'],
@@ -143,5 +171,8 @@ export function ApiUploadChapterPageDocs() {
 export function ApiListChapterPagesDocs() {
   return applyDecorators(
     ApiOperation({ summary: 'Get chapter pages in reading order' }),
+    ApiOkResponse({
+      standardSchema: apiSuccessResponseSchema(z.array(pageResponseSchema)),
+    }),
   );
 }

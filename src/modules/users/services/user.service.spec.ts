@@ -7,13 +7,13 @@ import {
 import { vi } from 'vitest';
 import { makeUser } from '../../../../test/fixtures/user.js';
 import { UserRepo } from '../repositories/user.repo.js';
-import { UserVo } from '../vo/user.vo.js';
+import { toUserResponse } from '../mappers/user-response.mapper.js';
 import { PasswordHashService } from './password-hash.service.js';
 import { UserService } from './user.service.js';
 
 const user = makeUser();
 const credentials = {
-  email: ' User@Example.com ',
+  email: 'user@example.com',
   password: '  PasswordABC123  ',
 };
 const users = {
@@ -51,7 +51,7 @@ beforeEach(() => {
 });
 
 describe('UserService', () => {
-  it('registers only the account, hashing the original password and returning UserVo', async () => {
+  it('registers only the account, hashing the original password and returning UserResponse', async () => {
     const result = await service.register(credentials);
     expect(users.findByEmail).toHaveBeenCalledWith(user.email);
     expect(passwords.hash).toHaveBeenCalledWith(credentials.password);
@@ -59,7 +59,7 @@ describe('UserService', () => {
       { email: user.email, passwordHash: 'encoded-hash' },
       manager,
     );
-    expect(result).toEqual(new UserVo(user));
+    expect(result).toEqual(toUserResponse(user));
     expect(result).not.toHaveProperty('profile');
     expect(result).not.toHaveProperty('passwordHash');
     expect(runner.commitTransaction).toHaveBeenCalledOnce();
@@ -74,14 +74,6 @@ describe('UserService', () => {
     });
     expect(passwords.hash).not.toHaveBeenCalled();
     expect(runner.startTransaction).not.toHaveBeenCalled();
-  });
-
-  it('rejects invalid registration before any persistence access', async () => {
-    await expect(
-      service.register({ email: user.email, password: 'short' }),
-    ).rejects.toThrow();
-    expect(users.findByEmail).not.toHaveBeenCalled();
-    expect(passwords.hash).not.toHaveBeenCalled();
   });
 
   it.each(['lookup', 'hash'] as const)(
@@ -134,7 +126,9 @@ describe('UserService', () => {
 
   it('returns an account VO by ID and reports missing users', async () => {
     users.findById.mockResolvedValueOnce(user).mockResolvedValueOnce(null);
-    await expect(service.findById(user.id)).resolves.toEqual(new UserVo(user));
+    await expect(service.findById(user.id)).resolves.toEqual(
+      toUserResponse(user),
+    );
     await expect(service.findById(user.id)).rejects.toMatchObject({
       code: 'USER_NOT_FOUND',
       status: 404,
@@ -144,11 +138,11 @@ describe('UserService', () => {
   it('normalizes email lookups and keeps credential access explicit', async () => {
     users.findByEmail.mockResolvedValueOnce(user);
     users.findByEmailWithPassword.mockResolvedValueOnce(user);
-    await expect(service.findByEmail(credentials.email)).resolves.toEqual(
-      new UserVo(user),
+    await expect(service.findByEmail(' User@Example.com ')).resolves.toEqual(
+      toUserResponse(user),
     );
     await expect(
-      service.findByEmailWithPassword(credentials.email),
+      service.findByEmailWithPassword(' User@Example.com '),
     ).resolves.toBe(user);
     expect(users.findByEmailWithPassword).toHaveBeenCalledWith(user.email);
   });
@@ -158,7 +152,7 @@ describe('UserService', () => {
       .mockResolvedValueOnce(user)
       .mockResolvedValueOnce(null);
     await expect(service.findByGoogleSub('GoogleSubjectABC')).resolves.toEqual(
-      new UserVo(user),
+      toUserResponse(user),
     );
     expect(users.findByGoogleSub).toHaveBeenCalledWith('GoogleSubjectABC');
     await expect(service.findByGoogleSub('missing')).resolves.toBeNull();

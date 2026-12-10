@@ -1,3 +1,7 @@
+import {
+  apiSuccessResponseSchema,
+  apiPaginatedResponseSchema,
+} from '../../../common/response/api-response.js';
 import { applyDecorators } from '@nestjs/common';
 import {
   ApiBody,
@@ -16,7 +20,7 @@ import { apiErrorResponseSchema } from '../../../common/filter/errors/api-error.
 import {
   mangaResponseSchema,
   paginatedMangasResponseSchema,
-} from '../dto/manga-response.schema.js';
+} from '../dto/manga-response.dto.js';
 
 export function ApiMangaControllerDocs() {
   return applyDecorators(ApiTags('Mangas'), ApiCommonErrors());
@@ -31,7 +35,9 @@ export function ApiListMangasDocs() {
     }),
     ApiOkResponse({
       description: 'Manga page and pagination metadata.',
-      standardSchema: paginatedMangasResponseSchema,
+      standardSchema: apiPaginatedResponseSchema(
+        paginatedMangasResponseSchema.shape.data,
+      ),
     }),
   );
 }
@@ -40,7 +46,9 @@ export function ApiGetMangaDocs() {
   return applyDecorators(
     ApiOperation({ summary: 'Get a manga by ID' }),
     ApiParam({ name: 'id', format: 'uuid', description: 'Manga UUID' }),
-    ApiOkResponse({ standardSchema: mangaResponseSchema }),
+    ApiOkResponse({
+      standardSchema: apiSuccessResponseSchema(mangaResponseSchema),
+    }),
     ApiNotFoundResponse({
       description: 'MANGA_NOT_FOUND',
       standardSchema: apiErrorResponseSchema,
@@ -55,7 +63,9 @@ export function ApiCreateMangaDocs() {
       description:
         'Create manga details. Upload the cover separately with POST /mangas/:id/cover.',
     }),
-    ApiCreatedResponse({ standardSchema: mangaResponseSchema }),
+    ApiCreatedResponse({
+      standardSchema: apiSuccessResponseSchema(mangaResponseSchema),
+    }),
     ApiConflictResponse({
       description: 'MANGA_SLUG_ALREADY_EXISTS',
       standardSchema: apiErrorResponseSchema,
@@ -75,7 +85,9 @@ export function ApiUploadMangaCoverDocs() {
     }),
     ApiOperation({ summary: 'Upload a manga cover image' }),
     ApiParam({ name: 'id', format: 'uuid', description: 'Manga UUID' }),
-    ApiOkResponse({ standardSchema: mangaResponseSchema }),
+    ApiCreatedResponse({
+      standardSchema: apiSuccessResponseSchema(mangaResponseSchema),
+    }),
     ApiPayloadTooLargeResponse({
       description: 'Cover image exceeds 5 MiB.',
       standardSchema: apiErrorResponseSchema,
@@ -90,7 +102,9 @@ export function ApiUpdateMangaDocs() {
       description: 'Provide at least one field to update.',
     }),
     ApiParam({ name: 'id', format: 'uuid', description: 'Manga UUID' }),
-    ApiOkResponse({ standardSchema: mangaResponseSchema }),
+    ApiOkResponse({
+      standardSchema: apiSuccessResponseSchema(mangaResponseSchema),
+    }),
     ApiNotFoundResponse({
       description: 'MANGA_NOT_FOUND',
       standardSchema: apiErrorResponseSchema,

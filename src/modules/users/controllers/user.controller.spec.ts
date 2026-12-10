@@ -4,21 +4,21 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { vi } from 'vitest';
-import { BusinessException } from '../../../common/exeptions/bussines.exeption.js';
+import { BusinessException } from '../../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../../common/filter/errors/error-code.js';
 import { GobalExeptionfilter } from '../../../common/filter/gobal.exeption.js';
 import { setupApp } from '../../../config/app.config.js';
 import { UserService } from '../services/user.service.js';
 import { UserProfileService } from '../services/user-profile.service.js';
 import { makeUser, makeUserProfile } from '../../../../test/fixtures/user.js';
-import { UserVo } from '../vo/user.vo.js';
-import { UserProfileVo } from '../vo/user-profile.vo.js';
+import { toUserResponse } from '../mappers/user-response.mapper.js';
+import { toUserProfileResponse } from '../mappers/user-profile-response.mapper.js';
 import { UserController } from './user.controller.js';
 
 const id = '550e8400-e29b-41d4-a716-446655440000';
 const password = '  PasswordABC123  ';
-const user = new UserVo(makeUser());
-const profile = new UserProfileVo(makeUserProfile());
+const user = toUserResponse(makeUser());
+const profile = toUserProfileResponse(makeUserProfile());
 const users = {
   register: vi.fn<UserService['register']>(),
   findById: vi.fn<UserService['findById']>(),
@@ -68,13 +68,13 @@ describe('UserController HTTP', () => {
       email: user.email,
       password,
     });
-    expect(response.body).toMatchObject({
+    expect(response.body.data).toMatchObject({
       id,
       email: user.email,
     });
-    expect(response.body).not.toHaveProperty('profile');
-    expect(response.body).not.toHaveProperty('passwordHash');
-    expect(response.body).not.toHaveProperty('googleSub');
+    expect(response.body.data).not.toHaveProperty('profile');
+    expect(response.body.data).not.toHaveProperty('passwordHash');
+    expect(response.body.data).not.toHaveProperty('googleSub');
   });
 
   it('accepts only email and password for registration', async () => {
@@ -93,8 +93,8 @@ describe('UserController HTTP', () => {
       .get(`/api/v1/users/${id}`)
       .expect(200);
     expect(users.findById).toHaveBeenCalledWith(id);
-    expect(result.body).toMatchObject({ id, email: user.email });
-    expect(result.body).not.toHaveProperty('profile');
+    expect(result.body.data).toMatchObject({ id, email: user.email });
+    expect(result.body.data).not.toHaveProperty('profile');
   });
 
   it('gets a profile by the user ID', async () => {

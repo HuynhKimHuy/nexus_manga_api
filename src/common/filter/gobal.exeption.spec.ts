@@ -7,7 +7,7 @@ import {
 import type { ArgumentsHost } from '@nestjs/common';
 import { vi } from 'vitest';
 import { z } from 'zod';
-import { BusinessException } from '../exeptions/bussines.exeption.js';
+import { BusinessException } from '../exceptions/business.exception.js';
 import { ZodValidationPipe } from '../pipes/zod-validation.pipe.js';
 import { ErrorCode } from './errors/error-code.js';
 import type { ApiErrorResponse } from './errors/api-response.errors.js';
@@ -59,6 +59,10 @@ describe('GobalExeptionfilter', () => {
     expect(response.status).toHaveBeenCalledWith(404);
     expect(response.setHeader).toHaveBeenCalledWith('X-Request-ID', 'req-123');
     expect(body).toEqual({
+      success: false,
+      message: 'Manga not found',
+      data: null,
+      meta: null,
       statusCode: 404,
       error: { code: 'MANGA_NOT_FOUND', message: 'Manga not found' },
       requestId: 'req-123',

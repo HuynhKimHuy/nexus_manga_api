@@ -14,10 +14,11 @@ import {
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ChapterPagesService } from '../services/chapter-pages.service.js';
 import { MAX_CBZ_BYTES } from '../utils/chapter-pages.cbz.js';
+import { MAX_PAGE_BYTES } from '../utils/chapter-pages.upload.js';
 import {
-  MAX_PAGE_BYTES,
-  parseStartPage,
-} from '../utils/chapter-pages.upload.js';
+  uploadPagesSchema,
+  type UploadPagesDto,
+} from '../dto/upload-pages.dto.js';
 import {
   ApiChapterPagesControllerDocs,
   ApiImportChapterPagesDocs,
@@ -41,15 +42,10 @@ export class ChapterPagesController {
   uploadBatch(
     @Param('mangaId', ParseUUIDPipe) mangaId: string,
     @Param('chapterId', ParseUUIDPipe) chapterId: string,
-    @Body() body: Record<string, unknown>,
+    @Body({ schema: uploadPagesSchema }) body: UploadPagesDto,
     @UploadedFiles() images: Express.Multer.File[],
   ) {
-    return this.pages.uploadBatch(
-      mangaId,
-      chapterId,
-      parseStartPage(body),
-      images,
-    );
+    return this.pages.uploadBatch(mangaId, chapterId, body.startPage, images);
   }
 
   @Post('import')
@@ -62,15 +58,10 @@ export class ChapterPagesController {
   importCbz(
     @Param('mangaId', ParseUUIDPipe) mangaId: string,
     @Param('chapterId', ParseUUIDPipe) chapterId: string,
-    @Body() body: Record<string, unknown>,
+    @Body({ schema: uploadPagesSchema }) body: UploadPagesDto,
     @UploadedFile() archive?: Express.Multer.File,
   ) {
-    return this.pages.importCbz(
-      mangaId,
-      chapterId,
-      parseStartPage(body),
-      archive,
-    );
+    return this.pages.importCbz(mangaId, chapterId, body.startPage, archive);
   }
 
   @Post(':pageNumber')

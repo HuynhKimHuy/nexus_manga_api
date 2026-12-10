@@ -17,6 +17,9 @@ import { R2Module } from './modules/storage/r2.module.js';
 import { User } from './modules/users/entities/user.entity.js';
 import { UserProfile } from './modules/users/entities/user-profile.entity.js';
 import { UsersModule } from './modules/users/users.module.js';
+import { AuthModule } from './modules/auth/auth.module.js';
+import { UserSession } from './modules/auth/entities/user-session.entity.js';
+import { RefreshToken } from './modules/auth/entities/refresh-token.entity.js';
 
 @Module({
   imports: [
@@ -38,13 +41,21 @@ import { UsersModule } from './modules/users/users.module.js';
         database: config.getOrThrow<string>('POSTGRES_DB'),
         synchronize: false,
         migrationsRun: false,
-        entities: [Mangas, Chapters, User, UserProfile],
+        entities: [
+          Mangas,
+          Chapters,
+          User,
+          UserProfile,
+          UserSession,
+          RefreshToken,
+        ],
       }),
     }),
     MangasModule,
     ChaptersModule,
     R2Module,
     UsersModule,
+    AuthModule,
   ],
 
   controllers: [AppController],

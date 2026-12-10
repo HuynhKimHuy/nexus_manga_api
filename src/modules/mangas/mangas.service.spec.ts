@@ -4,7 +4,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { QueryFailedError } from 'typeorm';
 import { vi } from 'vitest';
 import { makeManga } from '../../../test/fixtures/manga.js';
-import { BusinessException } from '../../common/exeptions/bussines.exeption.js';
+import { BusinessException } from '../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../common/filter/errors/error-code.js';
 import type { CreateMangaDto } from './dto/create-manga.dto.js';
 import { MangaRepo } from './mangas.repo.js';

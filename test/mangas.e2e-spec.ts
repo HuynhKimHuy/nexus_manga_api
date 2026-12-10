@@ -61,7 +61,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
     const response = await request(app.getHttpServer())
       .get(`/api/v1/mangas/${seeded.id}`)
       .expect(200);
-    expect(response.body).toMatchObject({
+    expect(response.body.data).toMatchObject({
       id: seeded.id,
       title: seeded.title,
       slug: seeded.slug,
@@ -105,7 +105,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
       .send(dto)
       .expect(201);
     const persisted = await repository.findOneByOrFail({ slug: dto.slug });
-    expect(response.body).toMatchObject({
+    expect(response.body.data).toMatchObject({
       ...dto,
       title: 'Created manga',
       id: persisted.id,
@@ -123,7 +123,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
       .post('/api/v1/mangas')
       .send(dto)
       .expect(201);
-    expect(response.body).toMatchObject({
+    expect(response.body.data).toMatchObject({
       ...dto,
       status: 'ongoing',
       coverImage: null,
@@ -239,6 +239,10 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
     const requestId = response.headers['x-request-id'];
     expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
     expect(response.body).toEqual({
+      success: false,
+      message: 'Internal server error',
+      data: null,
+      meta: null,
       statusCode: 500,
       error: {
         code: ErrorCode.INTERNAL_ERROR,
@@ -304,7 +308,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
       .patch(`/api/v1/mangas/${seeded.id}`)
       .send({ title: ' Updated title ' })
       .expect(200);
-    expect(response.body).toMatchObject({
+    expect(response.body.data).toMatchObject({
       id: seeded.id,
       title: 'Updated title',
       slug: seeded.slug,
