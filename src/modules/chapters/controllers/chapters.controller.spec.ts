@@ -1,10 +1,11 @@
+import { ApiResponseInterceptor } from '../../../common/response/api-response.interceptor.js';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { vi } from 'vitest';
-import { BusinessException } from '../../../common/exeptions/bussines.exeption.js';
+import { BusinessException } from '../../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../../common/filter/errors/error-code.js';
 import { GobalExeptionfilter } from '../../../common/filter/gobal.exeption.js';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe.js';
@@ -44,6 +45,7 @@ describe('ChapterController HTTP', () => {
     });
     app.useGlobalPipes(new ZodValidationPipe());
     app.useGlobalFilters(new GobalExeptionfilter());
+    app.useGlobalInterceptors(new ApiResponseInterceptor());
     await app.init();
   });
 
@@ -120,7 +122,7 @@ describe('ChapterController HTTP', () => {
     const response = await request(app.getHttpServer())
       .get(chapterPath)
       .expect(200);
-    expect(response.body).toMatchObject({
+    expect(response.body.data).toMatchObject({
       id: chapter.id,
       mangaId,
       number: '1.00',

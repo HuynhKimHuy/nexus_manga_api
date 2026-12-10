@@ -3,11 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { R2StorageService } from '../../storage/r2-storage-service.js';
 import { ChapterPagesRepo } from '../repositories/chapter-pages.repo.js';
 import { preparePages } from '../utils/chapter-pages.upload.js';
-import type {
-  PageResponse,
-  StoredPage,
-  PageImage,
-} from '../types/chapter-page.type.js';
+import type { PageResponse } from '../dto/page-response.dto.js';
+import type { StoredPage, PageImage } from '../types/chapter-page.type.js';
 import { readCbz } from '../utils/chapter-pages.cbz.js';
 
 @Injectable()

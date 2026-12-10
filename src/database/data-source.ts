@@ -8,6 +8,8 @@ import { Mangas } from '../modules/mangas/mangas.entity.js';
 import { Chapters } from '../modules/chapters/entities/chapters.entity.js';
 import { User } from '../modules/users/entities/user.entity.js';
 import { UserProfile } from '../modules/users/entities/user-profile.entity.js';
+import { UserSession } from '../modules/auth/entities/user-session.entity.js';
+import { RefreshToken } from '../modules/auth/entities/refresh-token.entity.js';
 
 for (const path of envFilePaths) {
   if (existsSync(path)) {
@@ -26,7 +28,7 @@ export default new DataSource({
   password: env.POSTGRES_PASSWORD,
   database: env.POSTGRES_DB,
 
-  entities: [Mangas, Chapters, User, UserProfile],
+  entities: [Mangas, Chapters, User, UserProfile, UserSession, RefreshToken],
   synchronize: false,
   migrationsRun: false,
 

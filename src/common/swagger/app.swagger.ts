@@ -1,3 +1,4 @@
+import { vietnamDateTimeSchema } from '../dto/vietnam-datetime.dto.js';
 import { applyDecorators } from '@nestjs/common';
 import {
   ApiInternalServerErrorResponse,
@@ -7,6 +8,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { z } from 'zod';
+import { apiSuccessResponseSchema } from '../response/api-response.js';
 import { apiErrorResponseSchema } from '../filter/errors/api-error.schema.js';
 
 export function ApiAppControllerDocs() {
@@ -19,11 +21,13 @@ export function ApiHealthDocs() {
     ApiProduces('application/json'),
     ApiOkResponse({
       description: 'The API is running',
-      example: {
-        status: 'ok',
-        timestamp: '2026-11-22T12:00:00.000Z',
-        uptimeSeconds: 42,
-      },
+      standardSchema: apiSuccessResponseSchema(
+        z.object({
+          status: z.literal('ok'),
+          timestamp: vietnamDateTimeSchema,
+          uptimeSeconds: z.number().int().nonnegative(),
+        }),
+      ),
     }),
   );
 }
@@ -31,8 +35,8 @@ export function ApiHealthDocs() {
 export function ApiGreetingDocs() {
   return applyDecorators(
     ApiOperation({ summary: 'Get the API greeting' }),
-    ApiProduces('text/html'),
-    ApiOkResponse({ type: String, example: 'Hello World!' }),
+    ApiProduces('application/json'),
+    ApiOkResponse({ standardSchema: apiSuccessResponseSchema(z.string()) }),
   );
 }
 
@@ -40,8 +44,9 @@ export function ApiDatabaseHealthDocs() {
   return applyDecorators(
     ApiOperation({ summary: 'Check the database connection' }),
     ApiOkResponse({
-      standardSchema: z.array(z.object({ result: z.number().int() })),
-      example: [{ result: 1 }],
+      standardSchema: apiSuccessResponseSchema(
+        z.array(z.object({ result: z.number().int() })),
+      ),
     }),
     ApiInternalServerErrorResponse({
       description: 'INTERNAL_ERROR',

@@ -18,9 +18,9 @@ describe.skipIf(!postgresTestsEnabled)('AppController (e2e)', () => {
       .get('/api/v1/health')
       .expect(200)
       .expect(({ body }) => {
-        expect(body.status).toBe('ok');
+        expect(body.data.status).toBe('ok');
         expect(typeof body.timestamp).toBe('string');
-        expect(body.uptimeSeconds).toBeGreaterThanOrEqual(0);
+        expect(body.data.uptimeSeconds).toBeGreaterThanOrEqual(0);
       });
   });
 
@@ -28,14 +28,18 @@ describe.skipIf(!postgresTestsEnabled)('AppController (e2e)', () => {
     return request(app.getHttpServer())
       .get('/api/v1')
       .expect(200)
-      .expect('Hello World!');
+      .expect(({ body }) => {
+        expect(body.data).toBe('Hello World!');
+      });
   });
 
   it('/api/v1/debug/db (GET)', () => {
     return request(app.getHttpServer())
       .get('/api/v1/debug/db')
       .expect(200)
-      .expect([{ result: 1 }]);
+      .expect(({ body }) => {
+        expect(body.data).toEqual([{ result: 1 }]);
+      });
   });
 
   afterAll(async () => {

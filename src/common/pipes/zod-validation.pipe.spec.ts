@@ -1,6 +1,6 @@
 import type { ArgumentMetadata } from '@nestjs/common';
 import { ZodError, z } from 'zod';
-import { BusinessException } from '../exeptions/bussines.exeption.js';
+import { BusinessException } from '../exceptions/business.exception.js';
 import { createMangaSchema } from '../../modules/mangas/dto/create-manga.dto.js';
 import { paginationQuerySchema } from '../../modules/mangas/dto/pagination-query.dto.js';
 import { ZodValidationPipe } from './zod-validation.pipe.js';

@@ -154,6 +154,128 @@ either the parent workspace or the backend directory.
 All API routes use the `/api/v1` prefix, for example `/api/v1/users` and `/api/v1/mangas`.
 Swagger remains available at `/docs`.
 
+## DTOs, validation, and internal types
+
+This project uses NestJS 12's Standard Schema support with Zod:
+
+- `modules/<module>/dto/*.dto.ts` contains HTTP request/response schemas and
+  their inferred TypeScript types (`z.infer<typeof schema>`). Response files
+  use the `*-response.dto.ts` suffix.
+- `@Body({ schema })` and `@Query({ schema })` attach request schemas to the
+  global `ZodValidationPipe`. It validates and normalizes incoming values before
+  the controller calls a service. UUID/integer route parameters use Nest parse
+  pipes. Multipart text fields also use DTO schemas; file content and storage
+  limits are checked separately.
+- Services accept validated DTO values and enforce business rules, permissions,
+  and database constraints. They do not parse the same HTTP payload again.
+  Non-HTTP callers must validate untrusted input at their own entry point.
+- `modules/<module>/types/*.type.ts` contains internal contracts such as
+  `LoginResult`, `CreateSessionResult`, `JwtPayload`, and file storage records.
+  These types are compile-time contracts and do not need a Zod schema merely
+  because they are TypeScript types.
+- `modules/<module>/mappers/*.mapper.ts` explicitly maps entities to public
+  response DTOs, excluding credentials and serializing dates where needed.
+- Response schemas describe the JSON contract for Swagger and contract tests.
+  Declaring a response schema does not enable runtime response validation.
+  Internal `LoginResult` and `RefreshResult` contain the refresh token and its
+  `Date` expiry so the controller can set a cookie. Only their public `response`
+  is returned as the JSON payload.
+
+This follows [NestJS validation](https://docs.nestjs.com/techniques/validation)
+and its [Standard Schema OpenAPI support](https://docs.nestjs.com/openapi/types-and-parameters).
+
+## API response format
+
+All JSON responses use a shared envelope. Clients read the resource from `data`:
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "OK",
+  "data": { "id": "550e8400-e29b-41d4-a716-446655440000" },
+  "meta": null,
+  "error": null,
+  "requestId": "550e8400-e29b-41d4-a716-446655440001",
+  "timestamp": "2026-12-10T19:00:00.000+07:00",
+  "path": "/api/v1/users/550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+Paginated lists return an array in `data` and
+`meta: { page, limit, total, totalPages }` at the same level. Other results have
+`meta: null`. Empty results use `data: null` or an empty array for lists.
+
+Errors use the same metadata with `success: false`, `data: null`, `meta: null`,
+and `error: { code, message, details? }`. Validation errors include field/message
+pairs in `error.details`; clients should use `error.code` for program logic.
+`message` contains the HTTP status text on success and the public error message
+on failure. `statusCode` matches the HTTP response status. `requestId` matches
+the `X-Request-ID` header, and `path` excludes query parameters.
+
+JSON date-times (`timestamp`, `createdAt`, `updatedAt`, `emailVerifiedAt`, and
+other `Date` values) use ISO 8601 in `Asia/Ho_Chi_Minh`, for example
+`2026-12-10T19:00:00.000+07:00`. This represents the same instant as
+`2026-12-10T12:00:00.000Z`. The API does not change database timestamps, JWT epoch
+seconds, or token expiry arithmetic. HTTP `Date` and cookie `Expires` headers
+remain GMT as required by their wire format. Ordinary text strings are not
+rewritten as dates.
+
+Authentication uses an HttpOnly refresh-token cookie:
+
+| Route                                    | Input                                   | JSON `data`                                   |
+| ---------------------------------------- | --------------------------------------- | --------------------------------------------- |
+| `POST /api/v1/auth/login`                | `{ email, password }`                   | `{ accessToken, tokenType, expiresIn, user }` |
+| `POST /api/v1/auth/refresh`              | Refresh-token cookie; no body (or `{}`) | `{ accessToken, tokenType, expiresIn }`       |
+| `POST /api/v1/auth/logout`               | Bearer access token; no body (or `{}`)  | `null`                                        |
+| `POST /api/v1/auth/revoke-refresh-token` | Refresh-token cookie; no body (or `{}`) | `null`                                        |
+
+Login sets `refreshToken`; refresh replaces it after rotation. The cookie is
+`HttpOnly`, `SameSite=Lax`, scoped to `/api/v1/auth`, and expires with its session.
+`Secure` is enabled when `NODE_ENV=production`, so production requests require
+HTTPS. Local development accepts HTTP. Refresh tokens are never returned in JSON
+or accepted in the request body. Clients read access tokens from
+`body.data.accessToken` and login user data from `body.data.user`.
+
+Logout derives the user ID from the verified JWT and revokes all of that user's
+sessions, then clears the cookie. The guard checks JWT validity and the active
+session; client-supplied user/session IDs are rejected.
+
+All manga/chapter creation, updates, chapter deletion, cover uploads, page uploads,
+and CBZ imports require a Bearer access token and an active `ADMIN` account.
+`PATCH /api/v1/users/:id/profile` requires an active account whose ID matches `:id`;
+admins cannot edit another account's profile through this route. Missing or invalid
+credentials return 401; insufficient permissions or a banned account return 403.
+Roles and account status are read from the database on each protected request, so
+existing tokens do not retain permissions after a ban or demotion. Registration
+and existing read endpoints remain public.
+
+The global `AuthorizationGuard` enforces `@Authorize('admin')` and
+`@Authorize('profile-owner')` policies on these routes. New protected endpoints
+must declare the appropriate policy. The decorator also documents Bearer
+authentication and 401/403 responses in Swagger.
+
+To revoke just the session in the cookie, use `revoke-refresh-token`; missing or
+unknown cookies succeed without changes. Cookie deletion uses the same path and
+attributes as creation. Storage failures return an error and preserve the cookie.
+
+Refresh returns 401 for missing, invalid, expired, revoked or reused tokens and
+403 for a banned account, clearing the rejected cookie. Transient server errors
+preserve it. Session expiry stays fixed across rotations.
+
+Postman stores `Set-Cookie` automatically: log in, then call refresh or revoke on
+the same host without a JSON token. For logout, select Bearer Token authorization
+with the access token. Browser clients should use `credentials: 'include'` (or
+Axios `withCredentials: true`); frontend and API must use a deployment compatible
+with the cookie's `SameSite=Lax` policy. Cross-origin browser access also requires
+an explicitly allowed CORS origin with credentials on the API or a same-origin proxy.
+Swagger on `/docs` uses the browser cookie established by login; **Authorize**
+accepts the Bearer token for logout.
+
+Paginated clients still read `body.data` and `body.meta`. HTTP 204, 304, HEAD,
+and streamed files retain their standard HTTP body behavior. Swagger documents
+JSON envelopes; `/docs-json` remains an OpenAPI document.
+
 ## Compile and run the project
 
 ```bash

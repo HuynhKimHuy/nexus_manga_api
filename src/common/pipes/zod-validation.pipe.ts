@@ -1,7 +1,7 @@
 import { Injectable, StandardSchemaValidationPipe } from '@nestjs/common';
 import type { ArgumentMetadata } from '@nestjs/common';
 import { ZodType } from 'zod';
-import { BusinessException } from '../exeptions/bussines.exeption.js';
+import { BusinessException } from '../exceptions/business.exception.js';
 import { ErrorCode } from '../filter/errors/error-code.js';
 
 @Injectable()

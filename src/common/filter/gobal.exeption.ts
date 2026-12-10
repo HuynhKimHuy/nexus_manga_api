@@ -1,8 +1,9 @@
+import { toVietnamDateTime } from '../time/vietnam-time.js';
 import { Catch, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Response } from 'express';
-import { BusinessException } from '../exeptions/bussines.exeption.js';
+import { BusinessException } from '../exceptions/business.exception.js';
 import type { Requestwithcontext } from '../middleware/RequestExeptionMiddleware.js';
 import type {
   ApiError,
@@ -52,11 +53,16 @@ export class GobalExeptionfilter implements ExceptionFilter {
       return;
     }
 
+    const error = this.getError(exception, status);
     const body: ApiErrorResponse = {
+      success: false,
+      message: error.message,
+      data: null,
+      meta: null,
       statusCode: status,
-      error: this.getError(exception, status),
+      error,
       requestId,
-      timestamp: new Date().toISOString(),
+      timestamp: toVietnamDateTime(new Date()),
       path,
     };
 

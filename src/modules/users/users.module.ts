@@ -19,6 +19,6 @@ import { UserProfileService } from './services/user-profile.service.js';
     UserProfileService,
     PasswordHashService,
   ],
-  exports: [UserService, UserProfileService],
+  exports: [UserService, UserProfileService, PasswordHashService],
 })
 export class UsersModule {}

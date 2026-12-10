@@ -1,3 +1,4 @@
+import { Authorize } from '../auth/decorators/authorization.decorator.js';
 import type {} from 'multer';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
@@ -63,6 +64,7 @@ export class MangaController {
 
   // Create manga
   @Post()
+  @Authorize('admin')
   @ApiCreateMangaDocs()
   create(@Body({ schema: createMangaSchema }) dto: CreateMangaDto) {
     return this.mangaService.createManga(dto);
@@ -70,6 +72,7 @@ export class MangaController {
 
   // Upload manga cover
   @Post(':id/cover')
+  @Authorize('admin')
   @UseInterceptors(
     FileInterceptor('coverImage', {
       limits: { fileSize: MAX_COVER_SIZE, files: 1, fields: 0 },
@@ -88,6 +91,7 @@ export class MangaController {
 
   //upload manga
   @Patch(':id')
+  @Authorize('admin')
   @ApiUpdateMangaDocs()
   updateById(
     @Param('id', ParseUUIDPipe) id: string,

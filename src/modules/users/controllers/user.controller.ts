@@ -1,3 +1,4 @@
+import { Authorize } from '../../auth/decorators/authorization.decorator.js';
 import {
   Body,
   Controller,
@@ -49,6 +50,7 @@ export class UserController {
   }
 
   @Patch(':id/profile')
+  @Authorize('profile-owner')
   @ApiUpdateUserProfileDocs()
   updateProfile(
     @Param('id', ParseUUIDPipe) id: string,

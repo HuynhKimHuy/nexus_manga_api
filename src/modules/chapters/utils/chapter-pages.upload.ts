@@ -11,20 +11,6 @@ const filenameOrder = new Intl.Collator('en', {
   sensitivity: 'base',
 });
 
-export function parseStartPage(body: Record<string, unknown>): number {
-  const value = body.startPage ?? '1';
-  if (
-    Object.keys(body).some((key) => key !== 'startPage') ||
-    typeof value !== 'string' ||
-    !/^[0-9]+$/.test(value)
-  ) {
-    throw new BadRequestException(
-      'Only startPage is allowed and must be a positive integer.',
-    );
-  }
-  return Number(value);
-}
-
 export function preparePages(
   chapterId: string,
   startPage: number,

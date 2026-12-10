@@ -1,8 +1,11 @@
 import { z } from 'zod';
+import { responseMetadataSchema } from '../../response/api-response.js';
 import { ErrorCode } from './error-code.js';
 
-export const apiErrorResponseSchema = z.object({
-  statusCode: z.number().int(),
+export const apiErrorResponseSchema = responseMetadataSchema.extend({
+  success: z.literal(false),
+  data: z.null(),
+  meta: z.null(),
   error: z.object({
     code: z.enum(ErrorCode),
     message: z.string(),
@@ -10,7 +13,4 @@ export const apiErrorResponseSchema = z.object({
       .array(z.object({ field: z.string(), message: z.string() }))
       .optional(),
   }),
-  requestId: z.uuid(),
-  timestamp: z.iso.datetime(),
-  path: z.string(),
 });
