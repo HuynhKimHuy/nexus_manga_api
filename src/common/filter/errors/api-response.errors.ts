@@ -10,6 +10,10 @@ export interface ApiError {
 }
 
 export interface ApiErrorResponse {
+  success: false;
+  message: string;
+  data: null;
+  meta: null;
   statusCode: number;
   error: ApiError;
   requestId: string;

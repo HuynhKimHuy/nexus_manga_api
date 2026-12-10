@@ -1,15 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
-import { BusinessException } from '../../../common/exeptions/bussines.exeption.js';
+import { BusinessException } from '../../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../../common/filter/errors/error-code.js';
-import {
-  updateUserProfileSchema,
-  type UpdateUserProfileDto,
-} from '../dto/update-user-profile.dto.js';
+import type { UpdateUserProfileDto } from '../dto/update-user-profile.dto.js';
 import { UserProfileRepo } from '../repositories/user-profile.repo.js';
 import { UserRepo } from '../repositories/user.repo.js';
-import { UserProfileVo } from '../vo/user-profile.vo.js';
+import { toUserProfileResponse } from '../mappers/user-profile-response.mapper.js';
+import type { UserProfileResponse } from '../dto/user-profile-response.dto.js';
 
 @Injectable()
 export class UserProfileService {
@@ -19,20 +17,19 @@ export class UserProfileService {
     @InjectDataSource() private readonly database: DataSource,
   ) {}
 
-  async findByUserId(userId: string): Promise<UserProfileVo> {
+  async findByUserId(userId: string): Promise<UserProfileResponse> {
     const profile = await this.profiles.findByUserId(userId);
     if (!profile)
       throw new BusinessException(ErrorCode.USER_PROFILE_NOT_FOUND, {
         resourceId: userId,
       });
-    return new UserProfileVo(profile);
+    return toUserProfileResponse(profile);
   }
 
   async updateByUserId(
     userId: string,
     dto: UpdateUserProfileDto,
-  ): Promise<UserProfileVo> {
-    const data = updateUserProfileSchema.parse(dto);
+  ): Promise<UserProfileResponse> {
     return this.database.transaction(async (manager) => {
       // Serialize profile initialization/updates for this user, even before a profile exists.
       const user = await this.users.findByIdForUpdate(userId, manager);
@@ -41,7 +38,7 @@ export class UserProfileService {
           resourceId: userId,
         });
       const profile = await this.profiles.findByUserId(userId, manager);
-      const displayName = data.displayName ?? profile?.displayName;
+      const displayName = dto.displayName ?? profile?.displayName;
       if (displayName === undefined) {
         throw new BusinessException(ErrorCode.VALIDATION_FAILED, {
           details: [
@@ -57,14 +54,14 @@ export class UserProfileService {
           userId,
           displayName,
           avatarUrl:
-            data.avatarUrl !== undefined
-              ? data.avatarUrl
+            dto.avatarUrl !== undefined
+              ? dto.avatarUrl
               : (profile?.avatarUrl ?? null),
-          bio: data.bio !== undefined ? data.bio : (profile?.bio ?? null),
+          bio: dto.bio !== undefined ? dto.bio : (profile?.bio ?? null),
         },
         manager,
       );
-      return new UserProfileVo(saved);
+      return toUserProfileResponse(saved);
     });
   }
 }

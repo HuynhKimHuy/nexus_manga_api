@@ -38,7 +38,8 @@ describe('AppController', () => {
       const result = appController.getHealth();
 
       expect(result.status).toBe('ok');
-      expect(new Date(result.timestamp).toISOString()).toBe(result.timestamp);
+      expect(result.timestamp).toMatch(/\+07:00$/);
+      expect(Number.isNaN(Date.parse(result.timestamp))).toBe(false);
       expect(result.uptimeSeconds).toBeGreaterThanOrEqual(0);
       expect(query).not.toHaveBeenCalled();
     });

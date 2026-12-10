@@ -1,3 +1,4 @@
+import { testAuthorization } from './helpers/test-authorization.js';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { verify } from 'argon2';
@@ -9,8 +10,8 @@ import { User } from '../src/modules/users/entities/user.entity.js';
 import { UserProfile } from '../src/modules/users/entities/user-profile.entity.js';
 import { UserService } from '../src/modules/users/services/user.service.js';
 import { UserProfileRepo } from '../src/modules/users/repositories/user-profile.repo.js';
-import { userVoSchema } from '../src/modules/users/vo/user.vo.js';
-import { userProfileVoSchema } from '../src/modules/users/vo/user-profile.vo.js';
+import { userResponseSchema } from '../src/modules/users/dto/user-response.dto.js';
+import { userProfileResponseSchema } from '../src/modules/users/dto/user-profile-response.dto.js';
 import {
   createPostgresTestApp,
   postgresTestsEnabled,
@@ -54,16 +55,18 @@ describe.skipIf(!postgresTestsEnabled)(
         .post('/api/v1/users')
         .send({ email: ` ${email.toUpperCase()} `, password })
         .expect(201);
-      expect(userVoSchema.safeParse(registration.body).success).toBe(true);
-      expect(registration.body).toMatchObject({
+      expect(userResponseSchema.safeParse(registration.body.data).success).toBe(
+        true,
+      );
+      expect(registration.body.data).toMatchObject({
         email,
         role: 'USER',
         status: 'ACTIVE',
         emailVerifiedAt: null,
       });
-      expect(registration.body).not.toHaveProperty('profile');
-      expect(registration.body).not.toHaveProperty('passwordHash');
-      const id = registration.body.id as string;
+      expect(registration.body.data).not.toHaveProperty('profile');
+      expect(registration.body.data).not.toHaveProperty('passwordHash');
+      const id = registration.body.data.id as string;
       expect(await profiles.countBy({ userId: id })).toBe(0);
       const stored = await app.get(UserService).findByEmailWithPassword(email);
       expect(stored?.passwordHash).toMatch(/^\$argon2id\$/);
@@ -73,24 +76,28 @@ describe.skipIf(!postgresTestsEnabled)(
         .expect(404);
       const first = await request(app.getHttpServer())
         .patch(`/api/v1/users/${id}/profile`)
+        .set('Authorization', await testAuthorization(app, id))
         .send({
           displayName: ' Nguyễn An ',
           avatarUrl: ' https://example.com/avatar.png ',
           bio: ' Reader ',
         })
         .expect(200);
-      expect(userProfileVoSchema.safeParse(first.body).success).toBe(true);
-      expect(first.body).toMatchObject({
+      expect(userProfileResponseSchema.safeParse(first.body.data).success).toBe(
+        true,
+      );
+      expect(first.body.data).toMatchObject({
         userId: id,
         displayName: 'Nguyễn An',
         bio: 'Reader',
       });
-      expect(first.body).not.toHaveProperty('email');
+      expect(first.body.data).not.toHaveProperty('email');
       const updated = await request(app.getHttpServer())
         .patch(`/api/v1/users/${id}/profile`)
+        .set('Authorization', await testAuthorization(app, id))
         .send({ bio: null })
         .expect(200);
-      expect(updated.body).toMatchObject({
+      expect(updated.body.data).toMatchObject({
         displayName: 'Nguyễn An',
         avatarUrl: 'https://example.com/avatar.png',
         bio: null,
@@ -101,15 +108,15 @@ describe.skipIf(!postgresTestsEnabled)(
           await request(app.getHttpServer())
             .get(`/api/v1/users/${id}`)
             .expect(200)
-        ).body,
-      ).toEqual(registration.body);
+        ).body.data,
+      ).toEqual(registration.body.data);
       expect(
         (
           await request(app.getHttpServer())
             .get(`/api/v1/users/${id}/profile`)
             .expect(200)
-        ).body,
-      ).toEqual(updated.body);
+        ).body.data,
+      ).toEqual(updated.body.data);
     });
 
     it('requires displayName for the first profile update while keeping the registered account', async () => {
@@ -118,6 +125,7 @@ describe.skipIf(!postgresTestsEnabled)(
         .register({ email: emailFor('first-name'), password });
       const response = await request(app.getHttpServer())
         .patch(`/api/v1/users/${user.id}/profile`)
+        .set('Authorization', await testAuthorization(app, user.id))
         .send({ bio: 'Bio' })
         .expect(400);
       expect(response.body.error).toMatchObject({
@@ -128,6 +136,7 @@ describe.skipIf(!postgresTestsEnabled)(
       expect(await profiles.countBy({ userId: user.id })).toBe(0);
       await request(app.getHttpServer())
         .patch(`/api/v1/users/${user.id}/profile`)
+        .set('Authorization', await testAuthorization(app, user.id))
         .send({ displayName: 'An' })
         .expect(200);
     });
@@ -174,9 +183,11 @@ describe.skipIf(!postgresTestsEnabled)(
       const results = await Promise.all([
         request(app.getHttpServer())
           .patch(`/api/v1/users/${user.id}/profile`)
+          .set('Authorization', await testAuthorization(app, user.id))
           .send({ displayName: 'First', bio: 'Bio' }),
         request(app.getHttpServer())
           .patch(`/api/v1/users/${user.id}/profile`)
+          .set('Authorization', await testAuthorization(app, user.id))
           .send({
             displayName: 'Second',
             avatarUrl: 'https://example.com/avatar.png',
@@ -213,16 +224,21 @@ describe.skipIf(!postgresTestsEnabled)(
       expect(await users.countBy({ id: user.id })).toBe(1);
       await request(app.getHttpServer())
         .patch(`/api/v1/users/${user.id}/profile`)
+        .set('Authorization', await testAuthorization(app, user.id))
         .send({ displayName: 'Retry' })
         .expect(200);
     });
 
-    it('rejects a profile update for a user that does not exist', async () => {
+    it('rejects an authenticated user updating another profile', async () => {
+      const user = await app
+        .get(UserService)
+        .register({ email: emailFor('other-profile'), password });
       const response = await request(app.getHttpServer())
         .patch(`/api/v1/users/${randomUUID()}/profile`)
+        .set('Authorization', await testAuthorization(app, user.id))
         .send({ displayName: 'An' })
-        .expect(404);
-      expect(response.body.error.code).toBe('USER_NOT_FOUND');
+        .expect(403);
+      expect(response.body.error.code).toBe('FORBIDDEN');
     });
   },
 );

@@ -1,3 +1,4 @@
+import { vietnamDateTimeSchema } from '../../../common/dto/vietnam-datetime.dto.js';
 import { z } from 'zod';
 import { createMangaSchema } from './create-manga.dto.js';
 
@@ -17,8 +18,8 @@ export const mangaResponseSchema = z.object({
     example: '0.00',
     description: 'PostgreSQL numeric serialized as a string.',
   }),
-  createdAt: z.iso.datetime(),
-  updatedAt: z.iso.datetime(),
+  createdAt: vietnamDateTimeSchema,
+  updatedAt: vietnamDateTimeSchema,
 });
 
 export const paginatedMangasResponseSchema = z.object({
@@ -30,3 +31,8 @@ export const paginatedMangasResponseSchema = z.object({
     totalPages: z.number().int().min(0),
   }),
 });
+
+export type MangaResponse = z.infer<typeof mangaResponseSchema>;
+export type PaginatedMangasResponse = z.infer<
+  typeof paginatedMangasResponseSchema
+>;

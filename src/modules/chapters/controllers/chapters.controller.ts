@@ -1,3 +1,4 @@
+import { Authorize } from '../../auth/decorators/authorization.decorator.js';
 import {
   Body,
   Controller,
@@ -11,7 +12,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { BusinessException } from '../../../common/exeptions/bussines.exeption.js';
+import { BusinessException } from '../../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../../common/filter/errors/error-code.js';
 import { ChapterService } from '../services/chapter.service.js';
 import {
@@ -71,6 +72,7 @@ export class ChapterController {
   }
 
   @Post()
+  @Authorize('admin')
   @ApiCreateChapterDocs()
   create(
     @Param('mangaId', ParseUUIDPipe) mangaId: string,
@@ -80,6 +82,7 @@ export class ChapterController {
   }
 
   @Patch(':id')
+  @Authorize('admin')
   @ApiUpdateChapterDocs()
   async updateById(
     @Param('mangaId', ParseUUIDPipe) mangaId: string,
@@ -91,6 +94,7 @@ export class ChapterController {
   }
 
   @Delete(':id')
+  @Authorize('admin')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiDeleteChapterDocs()
   async deleteById(

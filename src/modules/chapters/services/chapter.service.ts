@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { QueryFailedError } from 'typeorm';
-import { BusinessException } from '../../../common/exeptions/bussines.exeption.js';
+import { BusinessException } from '../../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../../common/filter/errors/error-code.js';
 import { MangaRepo } from '../../mangas/mangas.repo.js';
 import type { Chapters, ChapterStatus } from '../entities/chapters.entity.js';

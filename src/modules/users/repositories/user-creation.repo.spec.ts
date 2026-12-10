@@ -1,4 +1,4 @@
-import { type EntityManager, type Repository } from 'typeorm';
+import type { EntityManager, Repository } from 'typeorm';
 import { vi } from 'vitest';
 import { User } from '../entities/user.entity.js';
 import { UserProfile } from '../entities/user-profile.entity.js';

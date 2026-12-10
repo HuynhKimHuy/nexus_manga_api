@@ -166,12 +166,19 @@ describe('Swagger documentation', () => {
           'application/json': {
             schema: {
               properties: {
-                id: { format: 'uuid' },
-                author: { type: 'string', nullable: true },
-                releaseYear: { type: 'integer', nullable: true },
-                views: { type: 'string' },
-                rating: { type: 'string' },
-                createdAt: { format: 'date-time' },
+                success: { enum: [true] },
+                statusCode: { type: 'integer' },
+                requestId: { format: 'uuid' },
+                data: {
+                  properties: {
+                    id: { format: 'uuid' },
+                    author: { type: 'string', nullable: true },
+                    releaseYear: { type: 'integer', nullable: true },
+                    views: { type: 'string' },
+                    rating: { type: 'string' },
+                    createdAt: { format: 'date-time' },
+                  },
+                },
               },
             },
           },
@@ -227,6 +234,34 @@ describe('Swagger documentation', () => {
         '/api/v1/mangas/{id}',
       ]),
     );
+  });
+
+  it('documents the shared JSON envelope for every response with a body', () => {
+    for (const route of Object.values(document.paths)) {
+      for (const method of ['get', 'post', 'patch', 'delete'] as const) {
+        const operation = route[method];
+        if (!operation) continue;
+        for (const [status, response] of Object.entries(operation.responses)) {
+          if (!response || '$ref' in response || status === '204') continue;
+          expect(response.content?.['application/json']?.schema).toMatchObject({
+            required: expect.arrayContaining([
+              'success',
+              'statusCode',
+              'message',
+              'data',
+              'meta',
+              'error',
+              'requestId',
+              'timestamp',
+              'path',
+            ]),
+          });
+        }
+      }
+    }
+    expect(
+      document.paths['/api/v1/mangas/{id}/cover']?.post?.responses['201'],
+    ).toBeDefined();
   });
 
   it('keeps multipart documentation for cover, page batch, and CBZ import', () => {

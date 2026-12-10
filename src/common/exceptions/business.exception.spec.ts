@@ -1,4 +1,4 @@
-import { BusinessException } from './bussines.exeption.js';
+import { BusinessException } from './business.exception.js';
 import { ErrorCode } from '../filter/errors/error-code.js';
 
 describe('BusinessException', () => {

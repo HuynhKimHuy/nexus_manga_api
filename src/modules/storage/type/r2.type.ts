@@ -1,4 +1,4 @@
 export interface ObjectMetadata {
-    contentLength: number | undefined;
-    contentType: string | undefined;
+  contentLength: number | undefined;
+  contentType: string | undefined;
 }

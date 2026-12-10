@@ -1,3 +1,6 @@
+import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe.js';
+import { GobalExeptionfilter } from '../../../common/filter/gobal.exeption.js';
+import { ApiResponseInterceptor } from '../../../common/response/api-response.interceptor.js';
 import { ChapterPagesRepo } from '../repositories/chapter-pages.repo.js';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -44,6 +47,9 @@ describe('Chapter batch multipart', () => {
       ],
     }).compile();
     app = module.createNestApplication({ logger: false });
+    app.useGlobalPipes(new ZodValidationPipe());
+    app.useGlobalFilters(new GobalExeptionfilter());
+    app.useGlobalInterceptors(new ApiResponseInterceptor());
     await app.init();
   });
   beforeEach(() => vi.clearAllMocks());
@@ -61,7 +67,7 @@ describe('Chapter batch multipart', () => {
       .attach('archive', zip, 'chapter.cbz')
       .expect(201);
     expect(
-      body.pages.map((page: { pageNumber: number }) => page.pageNumber),
+      body.data.pages.map((page: { pageNumber: number }) => page.pageNumber),
     ).toEqual([51, 52, 53]);
     expect(storage.uploadObject.mock.calls.map((call) => call[1])).toEqual([
       Buffer.concat([png, Buffer.from('3')]),
@@ -80,8 +86,8 @@ describe('Chapter batch multipart', () => {
       .post(path + '/import')
       .attach('archive', zip, 'chapter.cbz')
       .expect(201);
-    expect(body.pages).toHaveLength(120);
-    expect(body.pages[0].pageNumber).toBe(1);
+    expect(body.data.pages).toHaveLength(120);
+    expect(body.data.pages[0].pageNumber).toBe(1);
   });
   it('rejects an invalid image inside CBZ before uploading', async () => {
     const zip = makeCbz([
@@ -119,9 +125,9 @@ describe('Chapter batch multipart', () => {
         contentType: 'image/png',
       });
     const { body } = await req.expect(201);
-    expect(body.pages.map((p: { pageNumber: number }) => p.pageNumber)).toEqual(
-      Array.from({ length: 50 }, (_, i) => i + 1),
-    );
+    expect(
+      body.data.pages.map((p: { pageNumber: number }) => p.pageNumber),
+    ).toEqual(Array.from({ length: 50 }, (_, i) => i + 1));
     expect(storage.uploadObject).toHaveBeenCalledTimes(50);
     expect(
       manager.query.mock.calls.filter((call) => call[0].startsWith('INSERT')),
@@ -133,21 +139,25 @@ describe('Chapter batch multipart', () => {
       .field('startPage', '51')
       .attach('images', png, '1.png')
       .expect(201);
-    expect(result.body.pages[0].pageNumber).toBe(51);
+    expect(result.body.data.pages[0].pageNumber).toBe(51);
     const single = await request(app.getHttpServer())
       .post(path + '/7')
       .attach('image', png, '7.png')
       .expect(201);
-    expect(single.body.pageNumber).toBe(7);
+    expect(single.body.data.pageNumber).toBe(7);
   });
   it.each(['0', '-1', '1.5', 'abc', ''])(
     'rejects invalid startPage %j',
     async (value) => {
-      await request(app.getHttpServer())
+      const result = await request(app.getHttpServer())
         .post(path)
         .field('startPage', value)
         .attach('images', png, '1.png')
         .expect(400);
+      expect(result.body.error).toMatchObject({
+        code: 'VALIDATION_FAILED',
+        details: [{ field: 'startPage', message: expect.any(String) }],
+      });
       expect(storage.uploadObject).not.toHaveBeenCalled();
     },
   );
@@ -155,7 +165,7 @@ describe('Chapter batch multipart', () => {
     let req = request(app.getHttpServer()).post(path);
     for (let i = 0; i < 51; i++) req = req.attach('images', png, '1.png');
     const { body } = await req.expect(201);
-    expect(body.pages).toHaveLength(51);
+    expect(body.data.pages).toHaveLength(51);
     expect(storage.uploadObject).toHaveBeenCalledTimes(51);
   });
 });

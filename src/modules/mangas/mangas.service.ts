@@ -2,7 +2,7 @@ import type {} from 'multer';
 import { randomUUID } from 'node:crypto';
 import { R2StorageService } from '../storage/r2-storage-service.js';
 import { Injectable, Logger } from '@nestjs/common';
-import { BusinessException } from '../../common/exeptions/bussines.exeption.js';
+import { BusinessException } from '../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../common/filter/errors/error-code.js';
 import { QueryFailedError } from 'typeorm';
 import { Mangas, MangaStatus } from './mangas.entity.js';
@@ -37,7 +37,6 @@ export class MangaService {
     dto: CreateMangaDto,
     legacyCover?: Express.Multer.File,
   ): Promise<Mangas> {
-
     if (legacyCover) {
       const cover = await this.uploadCoverFile(legacyCover);
       try {
