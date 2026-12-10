@@ -1,9 +1,8 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import { MigrationInterface, QueryRunner } from 'typeorm';
 
 export class CreateChapter1795186871950 implements MigrationInterface {
-
-    public async up(queryRunner: QueryRunner): Promise<void> {
-        await queryRunner.query(`
+  public async up(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`
       CREATE TABLE "tbl_chapters" (
         "id" uuid NOT NULL DEFAULT gen_random_uuid(),
         "manga_id" uuid NOT NULL,
@@ -30,12 +29,11 @@ export class CreateChapter1795186871950 implements MigrationInterface {
           ON DELETE RESTRICT
       );
     `);
-    }
+  }
 
-    public async down(queryRunner: QueryRunner): Promise<void> {
-        await queryRunner.query(`
+  public async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`
              DROP TABLE "tbl_chapters";
-             `)
-    }
-
+             `);
+  }
 }

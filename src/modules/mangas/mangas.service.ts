@@ -37,7 +37,6 @@ export class MangaService {
     dto: CreateMangaDto,
     legacyCover?: Express.Multer.File,
   ): Promise<Mangas> {
-
     if (legacyCover) {
       const cover = await this.uploadCoverFile(legacyCover);
       try {

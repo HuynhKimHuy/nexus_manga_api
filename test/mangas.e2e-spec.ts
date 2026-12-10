@@ -1,3 +1,5 @@
+import { testAuthorization } from './helpers/test-authorization.js';
+import { User, UserRole } from '../src/modules/users/entities/user.entity.js';
 import { randomUUID } from 'node:crypto';
 import { Logger, type INestApplication } from '@nestjs/common';
 import { vi } from 'vitest';
@@ -16,12 +18,22 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
   let app: INestApplication<App>;
   let repository: Repository<Mangas>;
   let seeded: Mangas;
+  let admin: User;
+  let authorization: string;
   // Cleanup only rows owned by this suite; no TRUNCATE or schema recreation.
   const slugPrefix = `qa-${randomUUID()}-`;
 
   beforeAll(async () => {
     app = await createPostgresTestApp();
     repository = app.get(DataSource).getRepository(Mangas);
+    const users = app.get(DataSource).getRepository(User);
+    admin = await users.save(
+      users.create({
+        email: `${slugPrefix}admin@example.com`,
+        role: UserRole.ADMIN,
+      }),
+    );
+    authorization = await testAuthorization(app, admin.id);
   }, 30000);
 
   beforeEach(async () => {
@@ -36,6 +48,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
   });
 
   afterAll(async () => {
+    if (admin) await app.get(DataSource).getRepository(User).delete(admin.id);
     await app?.close();
   });
 
@@ -102,6 +115,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
     };
     const response = await request(app.getHttpServer())
       .post('/api/v1/mangas')
+      .set('Authorization', authorization)
       .send(dto)
       .expect(201);
     const persisted = await repository.findOneByOrFail({ slug: dto.slug });
@@ -121,6 +135,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
     const dto = { title: 'Minimal manga', slug: `${slugPrefix}minimal` };
     const response = await request(app.getHttpServer())
       .post('/api/v1/mangas')
+      .set('Authorization', authorization)
       .send(dto)
       .expect(201);
     expect(response.body.data).toMatchObject({
@@ -148,6 +163,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
       const before = await repository.count();
       const response = await request(app.getHttpServer())
         .post('/api/v1/mangas')
+        .set('Authorization', authorization)
         .send({
           title: 'Invalid manga',
           slug: `${slugPrefix}invalid`,
@@ -164,6 +180,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
   it('E08 duplicate slug returns 409 MANGA_SLUG_ALREADY_EXISTS and leaves the original row intact', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/mangas')
+      .set('Authorization', authorization)
       .send({ title: 'Duplicate manga', slug: seeded.slug })
       .expect(409);
     expect(response.body.error).toEqual({
@@ -192,6 +209,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
   it('E10 reports all invalid DTO fields with structured details', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/mangas')
+      .set('Authorization', authorization)
       .send({
         title: 123,
         slug: 'INVALID',
@@ -213,6 +231,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
   it('E11 reports missing required fields', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/mangas')
+      .set('Authorization', authorization)
       .send({})
       .expect(400);
     expect(response.body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
@@ -270,6 +289,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
     );
     const response = await request(app.getHttpServer())
       .patch(`/api/v1/mangas/${other.id}`)
+      .set('Authorization', authorization)
       .send({ slug: seeded.slug })
       .expect(409);
     expect(response.body.error.code).toBe(ErrorCode.MANGA_SLUG_ALREADY_EXISTS);
@@ -295,6 +315,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
   it('E15 empty PATCH reports a root validation error', async () => {
     const response = await request(app.getHttpServer())
       .patch(`/api/v1/mangas/${seeded.id}`)
+      .set('Authorization', authorization)
       .send({})
       .expect(400);
     expect(response.body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
@@ -306,6 +327,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
   it('E16 valid PATCH keeps the success contract and database changes', async () => {
     const response = await request(app.getHttpServer())
       .patch(`/api/v1/mangas/${seeded.id}`)
+      .set('Authorization', authorization)
       .send({ title: ' Updated title ' })
       .expect(200);
     expect(response.body.data).toMatchObject({

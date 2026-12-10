@@ -1,3 +1,4 @@
+import { Authorize } from '../../auth/decorators/authorization.decorator.js';
 import type {} from 'multer';
 import {
   Controller,
@@ -33,6 +34,7 @@ export class ChapterPagesController {
   constructor(private readonly pages: ChapterPagesService) {}
 
   @Post()
+  @Authorize('admin')
   @ApiUploadChapterPagesDocs()
   @UseInterceptors(
     FilesInterceptor('images', undefined, {
@@ -49,6 +51,7 @@ export class ChapterPagesController {
   }
 
   @Post('import')
+  @Authorize('admin')
   @ApiImportChapterPagesDocs()
   @UseInterceptors(
     FileInterceptor('archive', {
@@ -65,6 +68,7 @@ export class ChapterPagesController {
   }
 
   @Post(':pageNumber')
+  @Authorize('admin')
   @ApiUploadChapterPageDocs()
   @UseInterceptors(
     FileInterceptor('image', {

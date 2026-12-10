@@ -1,3 +1,4 @@
+import { testAuthorization } from './helpers/test-authorization.js';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { verify } from 'argon2';
@@ -75,6 +76,7 @@ describe.skipIf(!postgresTestsEnabled)(
         .expect(404);
       const first = await request(app.getHttpServer())
         .patch(`/api/v1/users/${id}/profile`)
+        .set('Authorization', await testAuthorization(app, id))
         .send({
           displayName: ' Nguyễn An ',
           avatarUrl: ' https://example.com/avatar.png ',
@@ -92,6 +94,7 @@ describe.skipIf(!postgresTestsEnabled)(
       expect(first.body.data).not.toHaveProperty('email');
       const updated = await request(app.getHttpServer())
         .patch(`/api/v1/users/${id}/profile`)
+        .set('Authorization', await testAuthorization(app, id))
         .send({ bio: null })
         .expect(200);
       expect(updated.body.data).toMatchObject({
@@ -122,6 +125,7 @@ describe.skipIf(!postgresTestsEnabled)(
         .register({ email: emailFor('first-name'), password });
       const response = await request(app.getHttpServer())
         .patch(`/api/v1/users/${user.id}/profile`)
+        .set('Authorization', await testAuthorization(app, user.id))
         .send({ bio: 'Bio' })
         .expect(400);
       expect(response.body.error).toMatchObject({
@@ -132,6 +136,7 @@ describe.skipIf(!postgresTestsEnabled)(
       expect(await profiles.countBy({ userId: user.id })).toBe(0);
       await request(app.getHttpServer())
         .patch(`/api/v1/users/${user.id}/profile`)
+        .set('Authorization', await testAuthorization(app, user.id))
         .send({ displayName: 'An' })
         .expect(200);
     });
@@ -178,9 +183,11 @@ describe.skipIf(!postgresTestsEnabled)(
       const results = await Promise.all([
         request(app.getHttpServer())
           .patch(`/api/v1/users/${user.id}/profile`)
+          .set('Authorization', await testAuthorization(app, user.id))
           .send({ displayName: 'First', bio: 'Bio' }),
         request(app.getHttpServer())
           .patch(`/api/v1/users/${user.id}/profile`)
+          .set('Authorization', await testAuthorization(app, user.id))
           .send({
             displayName: 'Second',
             avatarUrl: 'https://example.com/avatar.png',
@@ -217,16 +224,21 @@ describe.skipIf(!postgresTestsEnabled)(
       expect(await users.countBy({ id: user.id })).toBe(1);
       await request(app.getHttpServer())
         .patch(`/api/v1/users/${user.id}/profile`)
+        .set('Authorization', await testAuthorization(app, user.id))
         .send({ displayName: 'Retry' })
         .expect(200);
     });
 
-    it('rejects a profile update for a user that does not exist', async () => {
+    it('rejects an authenticated user updating another profile', async () => {
+      const user = await app
+        .get(UserService)
+        .register({ email: emailFor('other-profile'), password });
       const response = await request(app.getHttpServer())
         .patch(`/api/v1/users/${randomUUID()}/profile`)
+        .set('Authorization', await testAuthorization(app, user.id))
         .send({ displayName: 'An' })
-        .expect(404);
-      expect(response.body.error.code).toBe('USER_NOT_FOUND');
+        .expect(403);
+      expect(response.body.error.code).toBe('FORBIDDEN');
     });
   },
 );

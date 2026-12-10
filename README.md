@@ -239,8 +239,22 @@ or accepted in the request body. Clients read access tokens from
 
 Logout derives the user ID from the verified JWT and revokes all of that user's
 sessions, then clears the cookie. The guard checks JWT validity and the active
-session; client-supplied user/session IDs are rejected. The guard currently
-protects logout; other routes opt in with `@UseGuards(JwtAuthGuard)` when needed.
+session; client-supplied user/session IDs are rejected.
+
+All manga/chapter creation, updates, chapter deletion, cover uploads, page uploads,
+and CBZ imports require a Bearer access token and an active `ADMIN` account.
+`PATCH /api/v1/users/:id/profile` requires an active account whose ID matches `:id`;
+admins cannot edit another account's profile through this route. Missing or invalid
+credentials return 401; insufficient permissions or a banned account return 403.
+Roles and account status are read from the database on each protected request, so
+existing tokens do not retain permissions after a ban or demotion. Registration
+and existing read endpoints remain public.
+
+The global `AuthorizationGuard` enforces `@Authorize('admin')` and
+`@Authorize('profile-owner')` policies on these routes. New protected endpoints
+must declare the appropriate policy. The decorator also documents Bearer
+authentication and 401/403 responses in Swagger.
+
 To revoke just the session in the cookie, use `revoke-refresh-token`; missing or
 unknown cookies succeed without changes. Cookie deletion uses the same path and
 attributes as creation. Storage failures return an error and preserve the cookie.

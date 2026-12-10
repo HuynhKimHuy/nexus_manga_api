@@ -21,4 +21,4 @@ import { UserProfileService } from './services/user-profile.service.js';
   ],
   exports: [UserService, UserProfileService, PasswordHashService],
 })
-export class UsersModule { }
+export class UsersModule {}

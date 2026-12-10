@@ -19,9 +19,11 @@ export class JwtAuthGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+
     const match = /^Bearer ([^\s]+)$/i.exec(
       request.headers.authorization ?? '',
     );
+
     if (!match) throw new BusinessException(ErrorCode.UNAUTHORIZED);
 
     // Only credential errors become 401; database failures must propagate.

@@ -7,12 +7,16 @@ import { UserSession } from './entities/user-session.entity.js';
 import { RefreshToken } from './entities/refresh-token.entity.js';
 import { envSchema } from '../../config/env.schema.js';
 import { UsersModule } from '../users/users.module.js';
+import { UserService } from '../users/services/user.service.js';
 import { AuthModule } from './auth.module.js';
 import { AuthService } from './service/auth.service.js';
 import { TokenService } from './service/token.service.js';
 import { SessionService } from './service/session.service.js';
 
-@Module({})
+@Module({
+  providers: [{ provide: UserService, useValue: {} }],
+  exports: [UserService],
+})
 class TestUsersModule {}
 
 describe('AuthModule JWT configuration', () => {

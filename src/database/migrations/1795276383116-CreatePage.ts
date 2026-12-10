@@ -1,9 +1,8 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import { MigrationInterface, QueryRunner } from 'typeorm';
 
 export class CreatePage1795276383116 implements MigrationInterface {
-
-    public async up(queryRunner: QueryRunner): Promise<void> {
-        await queryRunner.query(`
+  public async up(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`
         CREATE TABLE "tbl_chapter_pages" (
         "id" uuid NOT NULL DEFAULT gen_random_uuid(),
         "chapter_id" uuid NOT NULL,
@@ -45,12 +44,11 @@ export class CreatePage1795276383116 implements MigrationInterface {
           ON DELETE RESTRICT
       );
     `);
-    }
+  }
 
-    public async down(queryRunner: QueryRunner): Promise<void> {
-        await queryRunner.query(`
+  public async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`
         DROP TABLE "tbl_chapter_pages";
     `);
-    }
-
+  }
 }
