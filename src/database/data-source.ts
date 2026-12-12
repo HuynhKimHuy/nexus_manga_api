@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { DataSource } from 'typeorm';
 import { envFilePaths } from '../config/env.paths.js';
 import { envSchema } from '../config/env.schema.js';
-import { Mangas } from '../modules/mangas/mangas.entity.js';
+import { Genre } from '../modules/genres/entities/genre.entity.js';
+import { Mangas } from '../modules/mangas/entities/mangas.entity.js';
 import { Chapters } from '../modules/chapters/entities/chapters.entity.js';
 import { User } from '../modules/users/entities/user.entity.js';
 import { UserProfile } from '../modules/users/entities/user-profile.entity.js';
@@ -28,7 +29,15 @@ export default new DataSource({
   password: env.POSTGRES_PASSWORD,
   database: env.POSTGRES_DB,
 
-  entities: [Mangas, Chapters, User, UserProfile, UserSession, RefreshToken],
+  entities: [
+    Genre,
+    Mangas,
+    Chapters,
+    User,
+    UserProfile,
+    UserSession,
+    RefreshToken,
+  ],
   synchronize: false,
   migrationsRun: false,
 

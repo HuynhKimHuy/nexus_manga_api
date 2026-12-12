@@ -3,12 +3,12 @@ import { User, UserRole } from '../src/modules/users/entities/user.entity.js';
 import { randomUUID } from 'node:crypto';
 import { Logger, type INestApplication } from '@nestjs/common';
 import { vi } from 'vitest';
-import { MangaService } from '../src/modules/mangas/mangas.service.js';
+import { MangaService } from '../src/modules/mangas/services/mangas.service.js';
 import { ErrorCode } from '../src/common/filter/errors/error-code.js';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { DataSource, Like, QueryFailedError, type Repository } from 'typeorm';
-import { Mangas } from '../src/modules/mangas/mangas.entity.js';
+import { Mangas } from '../src/modules/mangas/entities/mangas.entity.js';
 import {
   createPostgresTestApp,
   postgresTestsEnabled,
@@ -160,7 +160,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
   ])(
     'E07 POST /api/v1/mangas returns 400 for %s without inserting',
     async (_name, patch) => {
-      const before = await repository.count();
+      const before = await repository.countBy({ slug: Like(`${slugPrefix}%`) });
       const response = await request(app.getHttpServer())
         .post('/api/v1/mangas')
         .set('Authorization', authorization)
@@ -173,7 +173,9 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
       expect(response.body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
       expect(response.body.error.details.length).toBeGreaterThan(0);
       expect(response.body.requestId).toBe(response.headers['x-request-id']);
-      expect(await repository.count()).toBe(before);
+      expect(await repository.countBy({ slug: Like(`${slugPrefix}%`) })).toBe(
+        before,
+      );
     },
   );
 

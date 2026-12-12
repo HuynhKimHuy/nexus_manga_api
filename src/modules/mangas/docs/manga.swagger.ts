@@ -9,6 +9,7 @@ import {
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiNotFoundResponse,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
@@ -22,6 +23,22 @@ import {
   paginatedMangasResponseSchema,
 } from '../dto/manga-response.dto.js';
 
+export function ApiDeleteMangaDocs() {
+  return applyDecorators(
+    ApiOperation({
+      summary: 'Delete a manga with all chapters and pages',
+      description:
+        'Admin only. Removes database records in one transaction, then cleans R2 page objects. External/shared cover URLs are retained.',
+    }),
+    ApiParam({ name: 'id', format: 'uuid', description: 'Manga UUID' }),
+    ApiNoContentResponse({ description: 'Manga, chapters and pages deleted.' }),
+    ApiNotFoundResponse({
+      description: 'MANGA_NOT_FOUND',
+      standardSchema: apiErrorResponseSchema,
+    }),
+  );
+}
+
 export function ApiMangaControllerDocs() {
   return applyDecorators(ApiTags('Mangas'), ApiCommonErrors());
 }
@@ -31,7 +48,7 @@ export function ApiListMangasDocs() {
     ApiOperation({
       summary: 'List mangas with pagination and filters',
       description:
-        'Filter by status or search by title (case-insensitive substring). Unknown query parameters are rejected.',
+        'Filter by genre slug, status and title (case-insensitive substring). Unknown query parameters are rejected.',
     }),
     ApiOkResponse({
       description: 'Manga page and pagination metadata.',
@@ -99,7 +116,8 @@ export function ApiUpdateMangaDocs() {
   return applyDecorators(
     ApiOperation({
       summary: 'Update a manga',
-      description: 'Provide at least one field to update.',
+      description:
+        'Provide at least one field. Omit genreIds to preserve genres, send [] to clear, or send UUIDs to replace. isFeatured controls the homepage selection.',
     }),
     ApiParam({ name: 'id', format: 'uuid', description: 'Manga UUID' }),
     ApiOkResponse({

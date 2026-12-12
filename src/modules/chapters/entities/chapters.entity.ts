@@ -10,7 +10,7 @@ import {
   Check,
 } from 'typeorm';
 
-import { Mangas } from '../../mangas/mangas.entity.js';
+import { Mangas } from '../../mangas/entities/mangas.entity.js';
 
 export type ChapterStatus = 'draft' | 'published';
 

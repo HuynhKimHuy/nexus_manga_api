@@ -1,4 +1,5 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { GenresModule } from './modules/genres/genres.module.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -6,7 +7,8 @@ import { envSchema } from './config/env.schema.js';
 import { envFilePaths } from './config/env.paths.js';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { HttpLogginMiddleWare } from './common/middleware/http-login.middleware.js';
-import { Mangas } from './modules/mangas/mangas.entity.js';
+import { Genre } from './modules/genres/entities/genre.entity.js';
+import { Mangas } from './modules/mangas/entities/mangas.entity.js';
 import { MangasModule } from './modules/mangas/mangas.module.js';
 import { RequestContextMiddleware } from './common/middleware/RequestExeptionMiddleware.js';
 import { APP_FILTER } from '@nestjs/core';
@@ -42,6 +44,7 @@ import { RefreshToken } from './modules/auth/entities/refresh-token.entity.js';
         synchronize: false,
         migrationsRun: false,
         entities: [
+          Genre,
           Mangas,
           Chapters,
           User,
@@ -51,6 +54,7 @@ import { RefreshToken } from './modules/auth/entities/refresh-token.entity.js';
         ],
       }),
     }),
+    GenresModule,
     MangasModule,
     ChaptersModule,
     R2Module,

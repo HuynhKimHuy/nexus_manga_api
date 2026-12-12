@@ -1,10 +1,12 @@
 import { vietnamDateTimeSchema } from '../../../common/dto/vietnam-datetime.dto.js';
+import { genreResponseSchema } from '../../genres/dto/genre-response.dto.js';
 import { z } from 'zod';
 import { createMangaSchema } from './create-manga.dto.js';
 
 // JSON responses use nullable database columns and strings for bigint/numeric.
 export const mangaResponseSchema = z.object({
-  ...createMangaSchema.required().shape,
+  ...createMangaSchema.omit({ genreIds: true }).required().shape,
+  genres: z.array(genreResponseSchema),
   id: z.uuid(),
   coverImage: createMangaSchema.shape.coverImage.unwrap().nullable(),
   author: createMangaSchema.shape.author.unwrap().nullable(),

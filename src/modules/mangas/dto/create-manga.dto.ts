@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { SchemaObject } from '@nestjs/swagger';
-import type { MangaStatus } from '../mangas.entity.js';
+import type { MangaStatus } from '../entities/mangas.entity.js';
 
 export const createMangaSchema = z
   .strictObject({
@@ -10,6 +10,8 @@ export const createMangaSchema = z
       .max(255)
       .regex(/^[a-z0-9-]+$/),
     coverImage: z.httpUrl().max(500).optional(),
+    isFeatured: z.boolean().optional(),
+    genreIds: z.array(z.uuid()).optional(),
     author: z.string().max(150).optional(),
     artist: z.string().max(150).optional(),
     status: z

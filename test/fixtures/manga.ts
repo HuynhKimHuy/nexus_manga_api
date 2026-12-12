@@ -1,4 +1,4 @@
-import { Mangas } from '../../src/modules/mangas/mangas.entity.js';
+import { Mangas } from '../../src/modules/mangas/entities/mangas.entity.js';
 
 export function makeManga(overrides: Partial<Mangas> = {}): Mangas {
   return Object.assign(new Mangas(), {
@@ -10,6 +10,8 @@ export function makeManga(overrides: Partial<Mangas> = {}): Mangas {
     artist: null,
     status: 'ongoing',
     releaseYear: null,
+    isFeatured: false,
+    genres: [],
     views: '0',
     rating: '0.00',
     createdAt: new Date('2026-01-01T00:00:00.000Z'),

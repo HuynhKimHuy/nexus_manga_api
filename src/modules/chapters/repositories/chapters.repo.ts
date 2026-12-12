@@ -4,6 +4,10 @@ import { Repository, type DeleteResult, type UpdateResult } from 'typeorm';
 import { Chapters, type ChapterStatus } from '../entities/chapters.entity.js';
 import type { CreateChapterDto } from '../dto/create-chapter.dto.js';
 import type { UpdateChapterDto } from '../dto/update-chapter.dto.js';
+import type { StoredPage } from '../types/chapter-page.type.js';
+import { Mangas } from '../../mangas/entities/mangas.entity.js';
+import { BusinessException } from '../../../common/exceptions/business.exception.js';
+import { ErrorCode } from '../../../common/filter/errors/error-code.js';
 
 @Injectable()
 export class ChapterRepo {
@@ -15,6 +19,45 @@ export class ChapterRepo {
   async create(dto: CreateChapterDto): Promise<Chapters> {
     const chapter = this.chapterRepo.create(dto);
     return this.chapterRepo.save(chapter);
+  }
+
+  findByNumber(mangaId: string, number: string): Promise<Chapters | null> {
+    return this.chapterRepo.findOneBy({ mangaId, number });
+  }
+
+  async createWithPages(
+    dto: CreateChapterDto,
+    id: string,
+    pages: StoredPage[],
+  ): Promise<Chapters> {
+    return this.chapterRepo.manager.transaction(async (manager) => {
+      const manga = await manager.findOne(Mangas, {
+        where: { id: dto.mangaId },
+        lock: { mode: 'pessimistic_read' },
+      });
+      if (!manga)
+        throw new BusinessException(ErrorCode.MANGA_NOT_FOUND, {
+          resourceId: dto.mangaId,
+        });
+      const chapter = await manager.save(
+        Chapters,
+        manager.create(Chapters, { ...dto, id, status: 'published' }),
+      );
+      for (const page of pages) {
+        await manager.query(
+          "INSERT INTO tbl_chapter_pages (id, chapter_id, page_number, object_key, content_type, size_bytes, upload_status) VALUES ($1,$2,$3,$4,$5,$6,'ready')",
+          [
+            page.id,
+            id,
+            page.pageNumber,
+            page.objectKey,
+            page.contentType,
+            page.sizeBytes,
+          ],
+        );
+      }
+      return chapter;
+    });
   }
 
   async findAll(): Promise<Chapters[]> {
@@ -79,7 +122,23 @@ export class ChapterRepo {
     return this.chapterRepo.update(id, dto);
   }
 
-  async deleteById(id: string): Promise<DeleteResult> {
-    return this.chapterRepo.delete(id);
+  async deleteById(
+    id: string,
+  ): Promise<DeleteResult & { objectKeys?: string[] }> {
+    return this.chapterRepo.manager.transaction(async (manager) => {
+      const chapter = await manager.findOne(Chapters, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!chapter) return { affected: 0, raw: [], objectKeys: [] };
+      const pages: { objectKey: string }[] = await manager.query(
+        'WITH removed AS (DELETE FROM tbl_chapter_pages WHERE chapter_id = $1 RETURNING object_key) SELECT object_key AS "objectKey" FROM removed',
+        [id],
+      );
+      const result = await manager.delete(Chapters, id);
+      return Object.assign(result, {
+        objectKeys: pages.map((page) => page.objectKey),
+      });
+    });
   }
 }

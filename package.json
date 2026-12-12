@@ -7,6 +7,7 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
+    "seed:genres:docker": "docker compose exec -T postgres sh -c 'exec psql -v ON_ERROR_STOP=1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\"' < scripts/seed-genres.sql",
     "build": "nest build",
     "deploy": "nest deploy",
     "format": "prettier --write .",

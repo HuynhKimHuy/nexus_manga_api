@@ -1,8 +1,12 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { R2StorageService } from '../../storage/r2-storage-service.js';
+import { MAX_PAGE_BYTES, preparePages } from '../utils/chapter-pages.upload.js';
+import type { PageImage, StoredPage } from '../types/chapter-page.type.js';
 import { QueryFailedError } from 'typeorm';
 import { BusinessException } from '../../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../../common/filter/errors/error-code.js';
-import { MangaRepo } from '../../mangas/mangas.repo.js';
+import { MangaRepo } from '../../mangas/repositories/mangas.repo.js';
 import type { Chapters, ChapterStatus } from '../entities/chapters.entity.js';
 import type { CreateChapterDto } from '../dto/create-chapter.dto.js';
 import type { UpdateChapterDto } from '../dto/update-chapter.dto.js';
@@ -10,9 +14,11 @@ import { ChapterRepo } from '../repositories/chapters.repo.js';
 
 @Injectable()
 export class ChapterService {
+  private readonly logger = new Logger(ChapterService.name);
   constructor(
     private readonly chapterRepo: ChapterRepo,
     private readonly mangaRepo: MangaRepo,
+    private readonly storage: R2StorageService,
   ) {}
 
   async findAll(): Promise<Chapters[]> {
@@ -66,10 +72,13 @@ export class ChapterService {
     };
   }
 
-  async createChapter(dto: CreateChapterDto): Promise<Chapters> {
-    if (dto.status === 'published') {
+  async createChapter(
+    dto: CreateChapterDto,
+    files: PageImage[] = [],
+  ): Promise<Chapters> {
+    if (dto.status === 'draft') {
       throw new BadRequestException(
-        'Create a draft chapter, upload its pages, then publish.',
+        'New chapters are published immediately; send images with the chapter body.',
       );
     }
     const manga = await this.mangaRepo.findById(dto.mangaId);
@@ -79,9 +88,60 @@ export class ChapterService {
       });
     }
 
+    const chapterId = randomUUID();
+    if (
+      files.some(
+        (file) => !file.buffer.length || file.buffer.length > MAX_PAGE_BYTES,
+      )
+    )
+      throw new BadRequestException(
+        'Each image must contain 1 byte to 10 MiB.',
+      );
+    const prepared = preparePages(chapterId, 1, files);
+    if (await this.chapterRepo.findByNumber(dto.mangaId, dto.number))
+      throw new BusinessException(ErrorCode.CHAPTER_NUMBER_ALREADY_EXISTS);
+    const attempted: string[] = [];
+    const uploaded: StoredPage[] = [];
+    let saving = false;
     try {
-      return await this.chapterRepo.create(dto);
+      for (const page of prepared) {
+        attempted.push(page.objectKey);
+        const url = await this.storage.uploadObject(
+          page.objectKey,
+          page.file.buffer,
+          page.contentType,
+        );
+        uploaded.push({
+          id: randomUUID(),
+          pageNumber: page.pageNumber,
+          objectKey: page.objectKey,
+          contentType: page.contentType,
+          sizeBytes: page.file.buffer.length,
+          url,
+        });
+      }
+      saving = true;
+      return await this.chapterRepo.createWithPages(
+        { ...dto, status: 'published' },
+        chapterId,
+        uploaded,
+      );
     } catch (error) {
+      // Before any DB write, these unique keys cannot be referenced. A failed COMMIT
+      // can have an unknown outcome, so retain objects once saving has started.
+      if (!saving) {
+        for (const key of attempted) {
+          try {
+            await this.storage.deleteObject(key);
+          } catch {
+            this.logger.error(`Failed to clean up chapter image: ${key}`);
+          }
+        }
+      } else {
+        this.logger.error(
+          `Chapter save failed; retained R2 objects: ${attempted.join(', ')}`,
+        );
+      }
       if (!(error instanceof QueryFailedError)) {
         throw error;
       }
@@ -158,6 +218,14 @@ export class ChapterService {
       throw new BusinessException(ErrorCode.CHAPTER_NOT_FOUND, {
         resourceId: id,
       });
+    }
+    for (const key of result.objectKeys ?? []) {
+      try {
+        if (!(await this.mangaRepo.isPageReferenced(key)))
+          await this.storage.deleteObject(key);
+      } catch {
+        this.logger.error(`Chapter deleted; R2 page cleanup failed: ${key}`);
+      }
     }
   }
 }

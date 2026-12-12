@@ -3,9 +3,12 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  ManyToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
+  JoinTable,
 } from 'typeorm';
+import { Genre } from '../../genres/entities/genre.entity.js';
 
 export type MangaStatus = 'ongoing' | 'completed' | 'hiatus' | 'cancelled';
 
@@ -42,7 +45,6 @@ export class Mangas {
   @Column({ name: 'release_year', type: 'int', nullable: true })
   releaseYear: number | null;
 
-  // PostgreSQL bigint and numeric values are returned as strings to preserve precision.
   @Column({ type: 'bigint', default: 0 })
   views: string;
 
@@ -54,4 +56,15 @@ export class Mangas {
 
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt: Date;
+
+  @Column({ name: 'is_featured', type: 'boolean', default: false })
+  isFeatured: boolean;
+
+  @ManyToMany(() => Genre, { onDelete: 'CASCADE' })
+  @JoinTable({
+    name: 'tbl_manga_genres',
+    joinColumn: { name: 'manga_id', referencedColumnName: 'id' },
+    inverseJoinColumn: { name: 'genre_id', referencedColumnName: 'id' },
+  })
+  genres: Genre[];
 }

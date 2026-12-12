@@ -1,8 +1,5 @@
 import { z } from 'zod';
-import {
-  createChapterBodySchema,
-  createChapterSchema,
-} from './create-chapter.dto.js';
+import { createChapterSchema } from './create-chapter.dto.js';
 
 export const updateChapterSchema = createChapterSchema
   .partial()
@@ -17,7 +14,8 @@ export const updateChapterSchema = createChapterSchema
 
 export type UpdateChapterDto = z.infer<typeof updateChapterSchema>;
 
-export const updateChapterBodySchema = createChapterBodySchema
+export const updateChapterBodySchema = createChapterSchema
+  .omit({ mangaId: true })
   .partial()
   .refine((data) => Object.values(data).some((value) => value !== undefined), {
     message: 'At least one field is required',
