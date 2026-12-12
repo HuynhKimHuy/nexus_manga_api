@@ -4,7 +4,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { vi } from 'vitest';
 import { MangaController } from './mangas.controller.js';
-import { MangaService } from './mangas.service.js';
+import { MangaService } from './services/mangas.service.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 
 const png = Buffer.from(
@@ -17,6 +17,7 @@ describe('Manga controller', () => {
   const service = {
     createManga: vi.fn().mockResolvedValue({ id: 'created' }),
     uploadCover: vi.fn().mockResolvedValue({ id: 'updated' }),
+    deleteById: vi.fn().mockResolvedValue(undefined),
   };
 
   beforeAll(async () => {
@@ -38,6 +39,15 @@ describe('Manga controller', () => {
     const body = { title: 'Manga', slug: 'manga', status: 'ongoing' };
     await request(app.getHttpServer()).post('/mangas').send(body).expect(201);
     expect(service.createManga).toHaveBeenCalledWith(body);
+  });
+
+  it('deletes a manga and returns an empty 204 response', async () => {
+    const id = 'e5969fe8-4968-49bc-b257-c56049f633b7';
+    const response = await request(app.getHttpServer())
+      .delete(`/mangas/${id}`)
+      .expect(204);
+    expect(response.text).toBe('');
+    expect(service.deleteById).toHaveBeenCalledWith(id);
   });
 
   it('uploads the cover through the separate endpoint', async () => {

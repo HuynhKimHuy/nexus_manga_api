@@ -1,23 +1,30 @@
-import { R2StorageService } from '../storage/r2-storage-service.js';
+import { GenreRepository } from '../../genres/repositories/genre.repo.js';
+import { R2StorageService } from '../../storage/r2-storage-service.js';
 import { HttpStatus } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { QueryFailedError } from 'typeorm';
+import { QueryFailedError, type EntityManager } from 'typeorm';
 import { vi } from 'vitest';
-import { makeManga } from '../../../test/fixtures/manga.js';
-import { BusinessException } from '../../common/exceptions/business.exception.js';
-import { ErrorCode } from '../../common/filter/errors/error-code.js';
-import type { CreateMangaDto } from './dto/create-manga.dto.js';
-import { MangaRepo } from './mangas.repo.js';
+import { makeManga } from '../../../../test/fixtures/manga.js';
+import { BusinessException } from '../../../common/exceptions/business.exception.js';
+import { ErrorCode } from '../../../common/filter/errors/error-code.js';
+import type { CreateMangaDto } from '../dto/create-manga.dto.js';
+import { MangaRepo } from '../repositories/mangas.repo.js';
 import { MangaService } from './mangas.service.js';
 
 describe('MangaService', () => {
   let module: TestingModule;
   let service: MangaService;
+  const genreRepository = { findByIds: vi.fn() };
   const repository = {
+    transaction: vi.fn<MangaRepo['transaction']>(),
+    findForUpdate: vi.fn<MangaRepo['findForUpdate']>(),
+    saveWithGenres: vi.fn<MangaRepo['saveWithGenres']>(),
     findAll: vi.fn<MangaRepo['findAll']>(),
     findById: vi.fn<MangaRepo['findById']>(),
     create: vi.fn<MangaRepo['create']>(),
     updateById: vi.fn<MangaRepo['updateById']>(),
+    deleteTree: vi.fn<MangaRepo['deleteTree']>(),
+    isPageReferenced: vi.fn<MangaRepo['isPageReferenced']>(),
   };
 
   const storage = { uploadObject: vi.fn(), deleteObject: vi.fn() };
@@ -27,11 +34,107 @@ describe('MangaService', () => {
     module = await Test.createTestingModule({
       providers: [
         MangaService,
+        { provide: GenreRepository, useValue: genreRepository },
         { provide: MangaRepo, useValue: repository },
         { provide: R2StorageService, useValue: storage },
       ],
     }).compile();
     service = module.get(MangaService);
+  });
+
+  const manager = {} as EntityManager;
+  it('deletes a manga tree then cleans only unreferenced R2 pages', async () => {
+    repository.deleteTree.mockResolvedValueOnce(['removed', 'shared']);
+    repository.isPageReferenced
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    await service.deleteById('manga-id');
+    expect(storage.deleteObject).toHaveBeenCalledExactlyOnceWith('removed');
+  });
+  it('returns 404 for a missing manga during deletion', async () => {
+    repository.deleteTree.mockResolvedValueOnce(null);
+    await expect(service.deleteById('missing')).rejects.toMatchObject({
+      code: ErrorCode.MANGA_NOT_FOUND,
+    });
+    expect(storage.deleteObject).not.toHaveBeenCalled();
+  });
+  it('never removes R2 images when database deletion fails', async () => {
+    repository.deleteTree.mockRejectedValueOnce(new Error('DB unavailable'));
+    await expect(service.deleteById('manga-id')).rejects.toThrow(
+      'DB unavailable',
+    );
+    expect(storage.deleteObject).not.toHaveBeenCalled();
+  });
+  const genre = {
+    id: '550e8400-e29b-41d4-a716-446655440000',
+    name: 'Action',
+    slug: 'action',
+  };
+  it('deduplicates UUIDs and validates genres in the write transaction', async () => {
+    repository.transaction.mockImplementation((work) => work(manager));
+    genreRepository.findByIds.mockResolvedValue([genre]);
+    repository.create.mockResolvedValue(makeManga());
+    const dto = {
+      title: 'Manga',
+      slug: 'manga',
+      genreIds: [genre.id, genre.id.toUpperCase()],
+    };
+    await service.createManga(dto);
+    expect(genreRepository.findByIds).toHaveBeenCalledExactlyOnceWith(
+      [genre.id],
+      manager,
+    );
+    expect(repository.create).toHaveBeenCalledExactlyOnceWith(dto, manager, [
+      genre,
+    ]);
+  });
+  it('rejects missing genres before creating manga', async () => {
+    repository.transaction.mockImplementation((work) => work(manager));
+    genreRepository.findByIds.mockResolvedValue([]);
+    await expect(
+      service.createManga({
+        title: 'Manga',
+        slug: 'manga',
+        genreIds: [genre.id],
+      }),
+    ).rejects.toMatchObject({ code: 'GENRE_NOT_FOUND' });
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+  it.each([{ ids: [] as string[] }, { ids: [genre.id] }])(
+    'replaces genres atomically with $ids',
+    async ({ ids }) => {
+      repository.transaction.mockImplementation((work) => work(manager));
+      const manga = makeManga();
+      repository.findForUpdate.mockResolvedValue(manga);
+      const genres = ids.length ? [genre] : [];
+      genreRepository.findByIds.mockResolvedValue(genres);
+      repository.saveWithGenres.mockResolvedValue(manga);
+      const dto = { title: 'Updated', genreIds: ids };
+      await service.updateById(manga.id, dto);
+      expect(repository.findForUpdate).toHaveBeenCalledWith(manga.id, manager);
+      expect(repository.saveWithGenres).toHaveBeenCalledWith(
+        manga,
+        dto,
+        genres,
+        manager,
+      );
+      expect(repository.updateById).not.toHaveBeenCalled();
+    },
+  );
+  it('preserves genres when genreIds is omitted', async () => {
+    const manga = makeManga();
+    repository.findById.mockResolvedValue(manga);
+    repository.updateById.mockResolvedValue({
+      affected: 1,
+      raw: [],
+      generatedMaps: [],
+    });
+    await service.updateById(manga.id, { isFeatured: true });
+    expect(repository.updateById).toHaveBeenCalledWith(manga.id, {
+      isFeatured: true,
+    });
+    expect(repository.transaction).not.toHaveBeenCalled();
+    expect(genreRepository.findByIds).not.toHaveBeenCalled();
   });
 
   afterEach(async () => {

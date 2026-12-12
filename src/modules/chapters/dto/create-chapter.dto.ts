@@ -30,9 +30,10 @@ export type CreateChapterDto = z.infer<typeof createChapterSchema>;
 // The nested route supplies mangaId from the URL.
 export const createChapterBodySchema = createChapterSchema
   .omit({ mangaId: true })
+  .extend({ status: z.literal('published').optional() })
   .meta({
     title: 'CreateChapterBody',
-    example: { number: '1.5', title: 'Chapter 1.5', status: 'draft' },
+    example: { number: '1.5', title: 'Chapter 1.5' },
   });
 
 export type CreateChapterBodyDto = z.infer<typeof createChapterBodySchema>;

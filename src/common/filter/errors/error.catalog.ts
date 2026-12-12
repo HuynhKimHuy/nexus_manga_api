@@ -2,6 +2,14 @@ import { HttpStatus } from '@nestjs/common';
 import { ErrorCode } from './error-code.js';
 
 export const ErrorCatalog = {
+  [ErrorCode.GENRE_NOT_FOUND]: {
+    status: HttpStatus.NOT_FOUND,
+    message: 'Genre not found',
+  },
+  [ErrorCode.GENRE_SLUG_ALREADY_EXISTS]: {
+    status: HttpStatus.CONFLICT,
+    message: 'Genre slug already exists',
+  },
   // Fallback definition; the filter preserves the exception's actual HTTP status.
   [ErrorCode.HTTP_ERROR]: {
     status: HttpStatus.INTERNAL_SERVER_ERROR,

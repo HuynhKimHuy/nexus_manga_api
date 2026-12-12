@@ -1,8 +1,15 @@
+import { ApiOkResponse } from '@nestjs/swagger';
+import { z } from 'zod';
+import { apiSuccessResponseSchema } from '../../common/response/api-response.js';
+import { mangaResponseSchema } from './dto/manga-response.dto.js';
 import { Authorize } from '../auth/decorators/authorization.decorator.js';
 import type {} from 'multer';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   Body,
+  Delete,
+  HttpCode,
+  HttpStatus,
   BadRequestException,
   UploadedFile,
   UseInterceptors,
@@ -14,7 +21,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { MangaService } from './mangas.service.js';
+import { MangaService } from './services/mangas.service.js';
 import {
   createMangaSchema,
   type CreateMangaDto,
@@ -29,6 +36,7 @@ import {
 } from './dto/update-manga.dto.js';
 import {
   ApiCreateMangaDocs,
+  ApiDeleteMangaDocs,
   ApiGetMangaDocs,
   ApiListMangasDocs,
   ApiMangaControllerDocs,
@@ -43,7 +51,7 @@ const MAX_COVER_SIZE = 5 * 1024 * 1024;
 export class MangaController {
   constructor(private readonly mangaService: MangaService) {}
   //Find manga
-  @Get()
+  @Get(['', 'paginated'])
   @ApiListMangasDocs()
   findPaginated(
     @Query({ schema: paginationQuerySchema }) query: PaginationQueryDto,
@@ -53,13 +61,30 @@ export class MangaController {
       query.limit,
       query.status,
       query.search,
+      query.genre,
     );
   }
+  @Get('featured')
+  @ApiOkResponse({
+    standardSchema: apiSuccessResponseSchema(z.array(mangaResponseSchema)),
+  })
+  findFeatured() {
+    return this.mangaService.findFeatured();
+  }
+
   //Find By ID
   @Get(':id')
   @ApiGetMangaDocs()
   findById(@Param('id', ParseUUIDPipe) id: string) {
     return this.mangaService.findById(id);
+  }
+
+  @Delete(':id')
+  @Authorize('admin')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiDeleteMangaDocs()
+  deleteById(@Param('id', ParseUUIDPipe) id: string) {
+    return this.mangaService.deleteById(id);
   }
 
   // Create manga

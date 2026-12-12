@@ -67,7 +67,25 @@ export function ApiCreateChapterDocs() {
     ApiOperation({
       summary: 'Create a chapter in a manga',
       description:
-        'Manga ID comes from the URL. Number is a decimal string. Status defaults to draft.',
+        'Send multipart body and images together. Number is a decimal string. JPEG, PNG and WebP pages are sorted naturally by filename. At least one image is required, max 100 images, 10 MiB each. The chapter and ready pages are saved atomically and published immediately.',
+    }),
+    ApiConsumes('multipart/form-data'),
+    ApiMultipartBody({
+      schema: {
+        type: 'object',
+        required: ['number', 'images'],
+        properties: {
+          number: { type: 'string', example: '1.5' },
+          title: { type: 'string', maxLength: 255 },
+          status: { type: 'string', enum: ['published'], default: 'published' },
+          images: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 100,
+            items: { type: 'string', format: 'binary' },
+          },
+        },
+      },
     }),
     ApiCreatedResponse({
       standardSchema: apiSuccessResponseSchema(chapterResponseSchema),

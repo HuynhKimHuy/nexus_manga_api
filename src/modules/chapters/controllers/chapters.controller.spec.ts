@@ -152,13 +152,23 @@ describe('ChapterController HTTP', () => {
     service.createChapter.mockResolvedValueOnce(chapter);
     await request(app.getHttpServer())
       .post(basePath)
-      .send({ number: '1', title: ' Chapter 1 ' })
+      .field('number', '1')
+      .field('title', ' Chapter 1 ')
+      .attach('images', Buffer.from('png'), '1.png')
       .expect(201);
-    expect(service.createChapter).toHaveBeenCalledExactlyOnceWith({
-      mangaId,
-      number: '1',
-      title: 'Chapter 1',
-    });
+    expect(service.createChapter).toHaveBeenCalledExactlyOnceWith(
+      {
+        mangaId,
+        number: '1',
+        title: 'Chapter 1',
+      },
+      [
+        expect.objectContaining({
+          originalname: '1.png',
+          mimetype: 'image/png',
+        }),
+      ],
+    );
   });
 
   it.each([
@@ -166,6 +176,7 @@ describe('ChapterController HTTP', () => {
     { number: '0' },
     { number: '1', mangaId },
     { number: '1', status: 'ongoing' },
+    { number: '1', status: 'draft' },
   ])('rejects invalid create body %j', async (body) => {
     await request(app.getHttpServer()).post(basePath).send(body).expect(400);
     expect(service.createChapter).not.toHaveBeenCalled();
@@ -237,10 +248,9 @@ describe('ChapterController HTTP', () => {
     const detail = document.paths['/mangas/{mangaId}/chapters/{id}'];
     expect(collection?.post?.requestBody).toMatchObject({
       content: {
-        'application/json': {
+        'multipart/form-data': {
           schema: {
-            required: ['number'],
-            additionalProperties: false,
+            required: ['number', 'images'],
             properties: { number: { type: 'string' } },
           },
         },

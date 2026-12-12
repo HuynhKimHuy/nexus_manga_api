@@ -2,10 +2,11 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { QueryFailedError } from 'typeorm';
 import { vi } from 'vitest';
 import { makeManga } from '../../../../test/fixtures/manga.js';
-import { MangaRepo } from '../../mangas/mangas.repo.js';
+import { MangaRepo } from '../../mangas/repositories/mangas.repo.js';
 import { ChapterService } from './chapter.service.js';
 import { Chapters } from '../entities/chapters.entity.js';
 import { ChapterRepo } from '../repositories/chapters.repo.js';
+import { R2StorageService } from '../../storage/r2-storage-service.js';
 
 describe('ChapterService', () => {
   let module: TestingModule;
@@ -19,12 +20,22 @@ describe('ChapterService', () => {
     status: 'draft' as const,
   });
   const dto = { mangaId: manga.id, number: '1' };
+  const files = [
+    {
+      originalname: '1.png',
+      mimetype: 'image/png',
+      buffer: Buffer.from('89504e470d0a1a0a', 'hex'),
+    },
+  ];
+  const storage = { uploadObject: vi.fn(), deleteObject: vi.fn() };
   const repository = {
     findAll: vi.fn<ChapterRepo['findAll']>(),
     findById: vi.fn<ChapterRepo['findById']>(),
     findByMangaId: vi.fn<ChapterRepo['findByMangaId']>(),
     findPaginated: vi.fn<ChapterRepo['findPaginated']>(),
     create: vi.fn<ChapterRepo['create']>(),
+    createWithPages: vi.fn<ChapterRepo['createWithPages']>(),
+    findByNumber: vi.fn<ChapterRepo['findByNumber']>(),
     updateById: vi.fn<ChapterRepo['updateById']>(),
     deleteById: vi.fn<ChapterRepo['deleteById']>(),
   };
@@ -38,6 +49,7 @@ describe('ChapterService', () => {
         ChapterService,
         { provide: ChapterRepo, useValue: repository },
         { provide: MangaRepo, useValue: mangaRepository },
+        { provide: R2StorageService, useValue: storage },
       ],
     }).compile();
     service = module.get(ChapterService);
@@ -122,10 +134,51 @@ describe('ChapterService', () => {
   );
 
   it('creates a chapter after checking its manga', async () => {
-    repository.create.mockResolvedValueOnce(chapter);
-    await expect(service.createChapter(dto)).resolves.toBe(chapter);
+    repository.createWithPages.mockResolvedValueOnce(chapter);
+    await expect(service.createChapter(dto, files)).resolves.toBe(chapter);
     expect(mangaRepository.findById).toHaveBeenCalledWith(dto.mangaId);
-    expect(repository.create).toHaveBeenCalledWith(dto);
+    expect(repository.createWithPages).toHaveBeenCalledWith(
+      { ...dto, status: 'published' },
+      expect.any(String),
+      [expect.objectContaining({ pageNumber: 1 })],
+    );
+  });
+
+  it('requires images and refuses draft creation before uploading', async () => {
+    await expect(service.createChapter(dto)).rejects.toThrow(
+      'at least one image',
+    );
+    await expect(
+      service.createChapter({ ...dto, status: 'draft' }, files),
+    ).rejects.toThrow('published immediately');
+    expect(storage.uploadObject).not.toHaveBeenCalled();
+  });
+
+  it('rejects a duplicate chapter before upload', async () => {
+    repository.findByNumber.mockResolvedValueOnce(chapter);
+    await expect(service.createChapter(dto, files)).rejects.toMatchObject({
+      code: 'CHAPTER_NUMBER_ALREADY_EXISTS',
+    });
+    expect(storage.uploadObject).not.toHaveBeenCalled();
+  });
+
+  it('does not save a chapter when an image upload fails', async () => {
+    storage.uploadObject.mockRejectedValueOnce(new Error('R2 unavailable'));
+    await expect(service.createChapter(dto, files)).rejects.toThrow(
+      'R2 unavailable',
+    );
+    expect(repository.createWithPages).not.toHaveBeenCalled();
+    expect(storage.deleteObject).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains images when a database commit has an unknown outcome', async () => {
+    repository.createWithPages.mockRejectedValueOnce(
+      new Error('Connection lost'),
+    );
+    await expect(service.createChapter(dto, files)).rejects.toThrow(
+      'Connection lost',
+    );
+    expect(storage.deleteObject).not.toHaveBeenCalled();
   });
 
   it('updates and returns the saved chapter, including clearing its title', async () => {
@@ -205,13 +258,13 @@ describe('ChapterService', () => {
     (operation) => {
       function write(): Promise<Chapters> {
         return operation === 'create'
-          ? service.createChapter(dto)
+          ? service.createChapter(dto, files)
           : service.updateById(chapter.id, { number: '1' });
       }
 
       function rejectWrite(error: Error): void {
         repository.findById.mockResolvedValueOnce(chapter);
-        repository.create.mockRejectedValueOnce(error);
+        repository.createWithPages.mockRejectedValueOnce(error);
         repository.updateById.mockRejectedValueOnce(error);
       }
 

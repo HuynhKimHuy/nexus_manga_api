@@ -134,6 +134,31 @@ PostgreSQL running. The `Mangas` entity is registered in both
 `src/database/data-source.ts` and `src/app.module.ts`. Register future entities
 in both configurations before using them or generating migrations.
 
+## Seed manga genres
+
+`scripts/seed-genres.sql` inserts 46 common manga genres with Vietnamese names,
+slugs and descriptions. Run the existing database migrations first. The seed
+uses one transaction and skips existing slugs, preserving their IDs, names,
+descriptions and manga associations when repeated.
+
+From the repository root on the Docker host, with the development PostgreSQL
+service running:
+
+```bash
+npm run seed:genres:docker
+```
+
+For the stack in `compose.prod.yaml`:
+
+```bash
+docker compose --env-file .env.production -f compose.prod.yaml exec -T postgres \
+  sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < scripts/seed-genres.sql
+```
+
+The SQL file is streamed from the host; it does not need to be copied into the
+PostgreSQL image. The seed does not access R2 or change existing manga data.
+
 ## Code checks and formatting
 
 ```bash
