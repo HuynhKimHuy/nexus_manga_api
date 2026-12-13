@@ -16,7 +16,10 @@ import {
 } from '@nestjs/common';
 import type {} from 'multer';
 import { FilesInterceptor } from '@nestjs/platform-express';
-import { MAX_PAGE_BYTES } from '../utils/chapter-pages.upload.js';
+import {
+  MAX_CHAPTER_IMAGES,
+  MAX_PAGE_BYTES,
+} from '../utils/chapter-pages.upload.js';
 import { BusinessException } from '../../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../../common/filter/errors/error-code.js';
 import { ChapterService } from '../services/chapter.service.js';
@@ -80,8 +83,12 @@ export class ChapterController {
   @Authorize('admin')
   @ApiCreateChapterDocs()
   @UseInterceptors(
-    FilesInterceptor('images', 100, {
-      limits: { fileSize: MAX_PAGE_BYTES, files: 100, fields: 3 },
+    FilesInterceptor('images', MAX_CHAPTER_IMAGES, {
+      limits: {
+        fileSize: MAX_PAGE_BYTES,
+        files: MAX_CHAPTER_IMAGES,
+        fields: 3,
+      },
     }),
   )
   create(
