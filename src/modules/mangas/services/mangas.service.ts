@@ -74,7 +74,7 @@ export class MangaService {
   }
 
   async uploadCover(id: string, file: Express.Multer.File): Promise<Mangas> {
-    const manga = await this.findById(id);
+    await this.findById(id);
     const cover = await this.uploadCoverFile(file);
 
     try {
