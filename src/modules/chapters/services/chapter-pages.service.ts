@@ -45,6 +45,7 @@ export class ChapterPagesService {
 
     const attemptedKeys: string[] = [];
     const uploaded: StoredPage[] = [];
+    let saving = false;
     try {
       // R2 calls stay outside the database transaction.
       for (const page of prepared) {
@@ -63,9 +64,16 @@ export class ChapterPagesService {
           url,
         });
       }
+      saving = true;
       await this.pagesRepo.saveBatch(mangaId, chapterId, uploaded);
     } catch (error) {
-      await this.cleanup(attemptedKeys);
+      // A lost COMMIT response does not prove rollback. Keep objects once the
+      // database write starts so a committed page never loses its image.
+      if (!saving) await this.cleanup(attemptedKeys);
+      else
+        this.logger.error(
+          `Page save failed; retained R2 objects: ${attemptedKeys.join(', ')}`,
+        );
       throw error;
     }
     return {
@@ -73,8 +81,12 @@ export class ChapterPagesService {
     };
   }
 
-  async list(mangaId: string, chapterId: string): Promise<PageResponse[]> {
-    const pages = await this.pagesRepo.list(mangaId, chapterId);
+  async list(
+    mangaId: string,
+    chapterId: string,
+    includeDrafts = false,
+  ): Promise<PageResponse[]> {
+    const pages = await this.pagesRepo.list(mangaId, chapterId, includeDrafts);
     return pages.map(({ objectKey, ...page }) => ({
       ...page,
       sizeBytes: Number(page.sizeBytes),

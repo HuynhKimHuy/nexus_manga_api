@@ -43,6 +43,8 @@ export function ApiListChaptersDocs() {
   return applyDecorators(
     ApiOperation({
       summary: 'List chapters of a manga with pagination and status filter',
+      description:
+        'Anonymous callers and readers see published chapters only. An active admin bearer token also allows draft chapters. An explicit draft filter returns an empty list for public readers.',
     }),
     ApiOkResponse({
       standardSchema: apiPaginatedResponseSchema(
@@ -54,7 +56,11 @@ export function ApiListChaptersDocs() {
 
 export function ApiGetChapterDocs() {
   return applyDecorators(
-    ApiOperation({ summary: 'Get a chapter of a manga' }),
+    ApiOperation({
+      summary: 'Get a chapter of a manga',
+      description:
+        'Draft chapters require an active admin bearer token; otherwise return 404.',
+    }),
     ApiParam({ name: 'id', format: 'uuid', description: 'Chapter UUID' }),
     ApiOkResponse({
       standardSchema: apiSuccessResponseSchema(chapterResponseSchema),
@@ -67,7 +73,7 @@ export function ApiCreateChapterDocs() {
     ApiOperation({
       summary: 'Create a chapter in a manga',
       description:
-        'Send multipart body and images together. Number is a decimal string. JPEG, PNG and WebP pages are sorted naturally by filename. At least one image is required, max 100 images, 10 MiB each. The chapter and ready pages are saved atomically and published immediately.',
+        'Send multipart body and images together. Number is a decimal string. JPEG, PNG and WebP pages are sorted naturally by filename. At least one image is required, max 100 images, 15 MiB each and 100 MiB combined. The chapter and ready pages are saved atomically and published immediately.',
     }),
     ApiConsumes('multipart/form-data'),
     ApiMultipartBody({
@@ -128,7 +134,11 @@ export function ApiChapterPagesControllerDocs() {
 
 export function ApiUploadChapterPagesDocs() {
   return applyDecorators(
-    ApiOperation({ summary: 'Upload pages sorted naturally by filename' }),
+    ApiOperation({
+      summary: 'Upload pages sorted naturally by filename',
+      description:
+        'Admin only. Maximum 100 images, 15 MiB each and 100 MiB combined per request. Chapter must be draft.',
+    }),
     ApiCreatedResponse({
       standardSchema: apiSuccessResponseSchema(batchPagesResponseSchema),
     }),
@@ -188,7 +198,11 @@ export function ApiUploadChapterPageDocs() {
 
 export function ApiListChapterPagesDocs() {
   return applyDecorators(
-    ApiOperation({ summary: 'Get chapter pages in reading order' }),
+    ApiOperation({
+      summary: 'Get chapter pages in reading order',
+      description:
+        'Published chapter pages are public. Draft chapter pages require an active admin bearer token; otherwise return 404.',
+    }),
     ApiOkResponse({
       standardSchema: apiSuccessResponseSchema(z.array(pageResponseSchema)),
     }),

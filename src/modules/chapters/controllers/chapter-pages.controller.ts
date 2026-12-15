@@ -1,4 +1,8 @@
-import { Authorize } from '../../auth/decorators/authorization.decorator.js';
+import {
+  Authorize,
+  AUTHORIZATION_POLICY,
+} from '../../auth/decorators/authorization.decorator.js';
+import type { AuthenticatedRequest } from '../../auth/types/authenticated-request.type.js';
 import type {} from 'multer';
 import {
   Controller,
@@ -8,6 +12,8 @@ import {
   ParseIntPipe,
   ParseUUIDPipe,
   Post,
+  Req,
+  SetMetadata,
   UploadedFile,
   UploadedFiles,
   UseInterceptors,
@@ -16,6 +22,8 @@ import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ChapterPagesService } from '../services/chapter-pages.service.js';
 import { MAX_CBZ_BYTES } from '../utils/chapter-pages.cbz.js';
 import { MAX_PAGE_BYTES } from '../utils/chapter-pages.upload.js';
+import { MAX_CHAPTER_IMAGES } from '../utils/chapter-pages.upload.js';
+import { boundedMemoryStorage } from '../../../common/multipart/bounded-memory.storage.js';
 import {
   uploadPagesSchema,
   type UploadPagesDto,
@@ -37,8 +45,13 @@ export class ChapterPagesController {
   @Authorize('admin')
   @ApiUploadChapterPagesDocs()
   @UseInterceptors(
-    FilesInterceptor('images', undefined, {
-      limits: { fileSize: MAX_PAGE_BYTES, fields: 1 },
+    FilesInterceptor('images', MAX_CHAPTER_IMAGES, {
+      storage: boundedMemoryStorage(),
+      limits: {
+        fileSize: MAX_PAGE_BYTES,
+        files: MAX_CHAPTER_IMAGES,
+        fields: 1,
+      },
     }),
   )
   uploadBatch(
@@ -84,11 +97,13 @@ export class ChapterPagesController {
     return this.pages.upload(mangaId, chapterId, pageNumber, image);
   }
   @Get()
+  @SetMetadata(AUTHORIZATION_POLICY, 'chapter-reader')
   @ApiListChapterPagesDocs()
   list(
     @Param('mangaId', ParseUUIDPipe) mangaId: string,
     @Param('chapterId', ParseUUIDPipe) chapterId: string,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.pages.list(mangaId, chapterId);
+    return this.pages.list(mangaId, chapterId, request?.canReadDrafts === true);
   }
 }

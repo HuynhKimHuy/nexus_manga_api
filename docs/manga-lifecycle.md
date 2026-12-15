@@ -8,7 +8,7 @@ Các thao tác ghi yêu cầu access token của tài khoản ADMIN đang hoạt
 
 - `number`: chuỗi số chapter, ví dụ `1`, `1.5`.
 - `title`: tùy chọn.
-- `images`: một hoặc nhiều file JPEG, PNG, WebP; tối đa 100 file, mỗi file 10 MiB. Lặp lại field `images` để gửi nhiều ảnh.
+- `images`: một hoặc nhiều file JPEG, PNG, WebP; tối đa 100 file, mỗi file 15 MiB, tổng tối đa 100 MiB mỗi request. Lặp lại field `images` để gửi nhiều ảnh.
 - `status`: có thể bỏ qua; nếu gửi chỉ nhận `published`.
 
 ```bash

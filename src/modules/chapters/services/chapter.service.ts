@@ -50,6 +50,7 @@ export class ChapterService {
     page: number,
     limit: number,
     status?: ChapterStatus,
+    includeDrafts = false,
   ): Promise<{
     data: Chapters[];
     meta: { page: number; limit: number; total: number; totalPages: number };
@@ -65,6 +66,7 @@ export class ChapterService {
       page,
       limit,
       status,
+      includeDrafts,
     );
     return {
       data,
@@ -95,7 +97,7 @@ export class ChapterService {
       )
     )
       throw new BadRequestException(
-        'Each image must contain 1 byte to 10 MiB.',
+        'Each image must contain 1 byte to 15 MiB.',
       );
     const prepared = preparePages(chapterId, 1, files);
     if (await this.chapterRepo.findByNumber(dto.mangaId, dto.number))

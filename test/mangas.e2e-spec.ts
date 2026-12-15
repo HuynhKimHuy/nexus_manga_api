@@ -106,6 +106,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
   it('E05 POST /api/v1/mangas returns 201 and persists the full validated DTO', async () => {
     const dto = {
       title: '  Created manga  ',
+      description: 'Chương trình huấn luyện khắc nghiệt dành cho tiền đạo trẻ.',
       slug: `${slugPrefix}created`,
       coverImage: 'https://example.com/cover.jpg',
       author: 'Author',
@@ -142,6 +143,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
       ...dto,
       status: 'ongoing',
       coverImage: null,
+      description: null,
       author: null,
       artist: null,
       releaseYear: null,
@@ -330,16 +332,20 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
     const response = await request(app.getHttpServer())
       .patch(`/api/v1/mangas/${seeded.id}`)
       .set('Authorization', authorization)
-      .send({ title: ' Updated title ' })
+      .send({ title: ' Updated title ', description: 'Mô tả đã cập nhật.' })
       .expect(200);
     expect(response.body.data).toMatchObject({
       id: seeded.id,
       title: 'Updated title',
+      description: 'Mô tả đã cập nhật.',
       slug: seeded.slug,
     });
     expect((await repository.findOneByOrFail({ id: seeded.id })).title).toBe(
       'Updated title',
     );
+    expect(
+      (await repository.findOneByOrFail({ id: seeded.id })).description,
+    ).toBe('Mô tả đã cập nhật.');
   });
 
   it('E17 successful requests have a server-owned X-Request-ID', async () => {

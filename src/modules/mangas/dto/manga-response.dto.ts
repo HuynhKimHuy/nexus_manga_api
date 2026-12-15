@@ -8,6 +8,7 @@ export const mangaResponseSchema = z.object({
   ...createMangaSchema.omit({ genreIds: true }).required().shape,
   genres: z.array(genreResponseSchema),
   id: z.uuid(),
+  description: createMangaSchema.shape.description.unwrap().nullable(),
   coverImage: createMangaSchema.shape.coverImage.unwrap().nullable(),
   author: createMangaSchema.shape.author.unwrap().nullable(),
   artist: createMangaSchema.shape.artist.unwrap().nullable(),

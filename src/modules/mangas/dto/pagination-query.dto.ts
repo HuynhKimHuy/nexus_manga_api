@@ -5,6 +5,7 @@ export const paginationQuerySchema = z.strictObject({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(10),
   status: createMangaSchema.shape.status,
+  comicType: createMangaSchema.shape.comicType,
   genre: z
     .string()
     .trim()

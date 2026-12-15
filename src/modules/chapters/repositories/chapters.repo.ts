@@ -82,9 +82,15 @@ export class ChapterRepo {
     page: number,
     limit: number,
     status?: ChapterStatus,
+    includeDrafts = false,
   ): Promise<{ data: Chapters[]; total: number }> {
+    if (!includeDrafts && status === 'draft') return { data: [], total: 0 };
+    const visibleStatus = includeDrafts ? status : 'published';
     const [data, total] = await this.chapterRepo.findAndCount({
-      where: status === undefined ? { mangaId } : { mangaId, status },
+      where:
+        visibleStatus === undefined
+          ? { mangaId }
+          : { mangaId, status: visibleStatus },
       order: { number: 'ASC' },
       skip: (page - 1) * limit,
       take: limit,

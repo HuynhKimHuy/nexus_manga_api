@@ -1,3 +1,4 @@
+import { LimitAuthAttempts } from '../../auth/guards/auth-attempt.guard.js';
 import { Authorize } from '../../auth/decorators/authorization.decorator.js';
 import {
   Body,
@@ -32,12 +33,14 @@ export class UserController {
   ) {}
 
   @Post()
+  @LimitAuthAttempts('register')
   @ApiRegisterUserDocs()
   register(@Body({ schema: registerSchema }) dto: RegisterDto) {
     return this.users.register(dto);
   }
 
   @Get(':id')
+  @Authorize('account-reader')
   @ApiGetUserDocs()
   findById(@Param('id', ParseUUIDPipe) id: string) {
     return this.users.findById(id);

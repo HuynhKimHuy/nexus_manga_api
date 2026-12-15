@@ -142,9 +142,41 @@ describe('MangaService', () => {
   });
 
   const cover = {
-    buffer: Buffer.from('image'),
+    buffer: Buffer.from('89504e470d0a1a0a', 'hex'),
     mimetype: 'image/png',
   } as Express.Multer.File;
+
+  it('uses cover bytes rather than client MIME or filename', async () => {
+    repository.findById.mockResolvedValue(makeManga());
+    storage.uploadObject.mockResolvedValue(
+      'https://images.example.com/cover.png',
+    );
+    await service.uploadCover('manga', {
+      ...cover,
+      mimetype: 'image/jpeg',
+      originalname: 'fake.jpg',
+    });
+    expect(storage.uploadObject).toHaveBeenCalledWith(
+      expect.stringMatching(/\.png$/),
+      cover.buffer,
+      'image/png',
+    );
+  });
+
+  it.each(['image/png', 'application/octet-stream'])(
+    'rejects invalid cover bytes labeled %s with HTTP 400',
+    async (mimetype) => {
+      repository.findById.mockResolvedValue(makeManga());
+      await expect(
+        service.uploadCover('manga', {
+          ...cover,
+          mimetype,
+          buffer: Buffer.from('invalid'),
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(storage.uploadObject).not.toHaveBeenCalled();
+    },
+  );
 
   it('uploads the cover and persists its public URL', async () => {
     const dto = { title: 'Manga', slug: 'manga' };
@@ -165,7 +197,7 @@ describe('MangaService', () => {
     expect(storage.deleteObject).not.toHaveBeenCalled();
   });
 
-  it('deletes the uploaded cover when database insertion fails', async () => {
+  it('retains the uploaded cover when the database commit outcome is unknown', async () => {
     storage.uploadObject.mockResolvedValueOnce(
       'https://images.example.com/cover.png',
     );
@@ -175,9 +207,7 @@ describe('MangaService', () => {
     await expect(
       service.createManga({ title: 'Manga', slug: 'manga' }, cover),
     ).rejects.toBe(error);
-    expect(storage.deleteObject).toHaveBeenCalledWith(
-      storage.uploadObject.mock.calls[0]?.[0],
-    );
+    expect(storage.deleteObject).not.toHaveBeenCalled();
   });
 
   it('does not insert a manga when upload fails', async () => {

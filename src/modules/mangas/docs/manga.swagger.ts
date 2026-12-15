@@ -48,7 +48,7 @@ export function ApiListMangasDocs() {
     ApiOperation({
       summary: 'List mangas with pagination and filters',
       description:
-        'Filter by genre slug, status and title (case-insensitive substring). Unknown query parameters are rejected.',
+        'Filter by comicType, genre slug, status and title (case-insensitive substring). Unknown query parameters are rejected.',
     }),
     ApiOkResponse({
       description: 'Manga page and pagination metadata.',

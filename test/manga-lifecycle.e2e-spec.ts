@@ -15,6 +15,7 @@ import { User, UserRole } from '../src/modules/users/entities/user.entity.js';
 import { R2StorageService } from '../src/modules/storage/r2-storage-service.js';
 import { ChapterRepo } from '../src/modules/chapters/repositories/chapters.repo.js';
 import { MangaRepo } from '../src/modules/mangas/repositories/mangas.repo.js';
+import { ChapterPagesRepo } from '../src/modules/chapters/repositories/chapter-pages.repo.js';
 
 describe.skipIf(!postgresTestsEnabled)(
   'Manga deletion and chapter multipart creation (PostgreSQL 18)',
@@ -127,6 +128,90 @@ describe.skipIf(!postgresTestsEnabled)(
         await db.getRepository(Chapters).countBy({ mangaId: manga.id }),
       ).toBe(0);
       expect(upload).not.toHaveBeenCalled();
+    });
+    it('hides draft chapters and pages from anonymous callers and readers while allowing admins', async () => {
+      const created = await create().expect(201);
+      const chapterId = created.body.data.id as string;
+      const path = `${base()}/chapters/${chapterId}`;
+      await request(app.getHttpServer())
+        .patch(path)
+        .set('Authorization', authorization)
+        .send({ status: 'draft' })
+        .expect(200);
+      const reader = await db.getRepository(User).save({
+        email: `qa-reader-${randomUUID()}@example.com`,
+        role: UserRole.USER,
+      });
+      try {
+        const readerAuth = await testAuthorization(app, reader.id);
+        for (const token of [undefined, readerAuth]) {
+          const get = (url: string) => {
+            const req = request(app.getHttpServer()).get(url);
+            return token ? req.set('Authorization', token) : req;
+          };
+          for (const suffix of ['', '?status=draft']) {
+            const list = await get(`${base()}/chapters${suffix}`).expect(200);
+            expect(list.body.data).toEqual([]);
+            expect(list.body.meta.total).toBe(0);
+          }
+          await get(path).expect(404);
+          await get(`${path}/pages`).expect(404);
+        }
+        await request(app.getHttpServer())
+          .get(path)
+          .set('Authorization', authorization)
+          .expect(200);
+        const list = await request(app.getHttpServer())
+          .get(`${base()}/chapters?status=draft`)
+          .set('Authorization', authorization)
+          .expect(200);
+        expect(list.body.data.map((chapter: Chapters) => chapter.id)).toEqual([
+          chapterId,
+        ]);
+        const pages = await request(app.getHttpServer())
+          .get(`${path}/pages`)
+          .set('Authorization', authorization)
+          .expect(200);
+        expect(pages.body.data).toHaveLength(2);
+        await request(app.getHttpServer())
+          .patch(path)
+          .set('Authorization', authorization)
+          .send({ status: 'published' })
+          .expect(200);
+        await request(app.getHttpServer()).get(path).expect(200);
+        await request(app.getHttpServer()).get(`${path}/pages`).expect(200);
+      } finally {
+        await db.getRepository(User).delete(reader.id);
+      }
+    });
+
+    it('retains page images when the commit succeeds but its response is lost', async () => {
+      const created = await create().expect(201);
+      const path = `${base()}/chapters/${created.body.data.id}`;
+      await request(app.getHttpServer())
+        .patch(path)
+        .set('Authorization', authorization)
+        .send({ status: 'draft' })
+        .expect(200);
+      const pagesRepo = app.get(ChapterPagesRepo);
+      const save = pagesRepo.saveBatch.bind(pagesRepo);
+      vi.spyOn(pagesRepo, 'saveBatch').mockImplementationOnce(
+        async (...args) => {
+          await save(...args);
+          throw new Error('Connection lost after COMMIT');
+        },
+      );
+      await request(app.getHttpServer())
+        .post(`${path}/pages/3`)
+        .set('Authorization', authorization)
+        .attach('image', png, '3.png')
+        .expect(500);
+      expect(removeObject).not.toHaveBeenCalled();
+      const pages = await request(app.getHttpServer())
+        .get(`${path}/pages`)
+        .set('Authorization', authorization)
+        .expect(200);
+      expect(pages.body.data).toHaveLength(3);
     });
     it('rejects duplicate chapter numbers before uploading more images', async () => {
       await create('1').expect(201);

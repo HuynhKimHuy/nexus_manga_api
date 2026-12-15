@@ -6,21 +6,5 @@ import type { ImportImage } from './manga-import.types.js';
 export function detectImageContentType(
   header: Buffer,
 ): ImportImage['contentType'] {
-  for (const contentType of [
-    'image/jpeg',
-    'image/png',
-    'image/webp',
-  ] as const) {
-    try {
-      validateImage({
-        originalname: '',
-        mimetype: contentType,
-        buffer: header,
-      });
-      return contentType;
-    } catch {
-      // Try the next supported signature.
-    }
-  }
-  throw new Error('Expected JPEG, PNG or WebP image content');
+  return validateImage({ originalname: '', mimetype: '', buffer: header });
 }

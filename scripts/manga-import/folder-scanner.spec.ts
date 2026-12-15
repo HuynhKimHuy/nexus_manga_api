@@ -119,9 +119,9 @@ describe('folder scanner', () => {
   });
   it('rejects empty and oversized images without reading their entire content', async () => {
     const path = await image('1', '1.png', Buffer.alloc(0));
-    await expect(scanMangaFolder(root)).rejects.toThrow('1 byte to 10 MiB');
-    await truncate(path, 10 * 1024 * 1024 + 1);
-    await expect(scanMangaFolder(root)).rejects.toThrow('1 byte to 10 MiB');
+    await expect(scanMangaFolder(root)).rejects.toThrow('1 byte to 15 MiB');
+    await truncate(path, 15 * 1024 * 1024 + 1);
+    await expect(scanMangaFolder(root)).rejects.toThrow('1 byte to 15 MiB');
   });
   it('rejects more than 100 images and per-request limit violations', async () => {
     for (let n = 1; n <= 101; n++) await image('1', `${n}.png`);

@@ -2,15 +2,12 @@
 
 Run database migrations before using page endpoints: npm run migration:run
 
-1. POST /mangas/:mangaId/chapters with JSON:
-   { "number": "1", "title": "Chapter 1", "status": "draft" }
-2. POST /mangas/:mangaId/chapters/:chapterId/pages with multipart form-data:
-   images (File, select multiple files), startPage (Text, optional, defaults to 1).
-3. GET /mangas/:mangaId/chapters/:chapterId/pages to check order and image URLs.
-4. PATCH /mangas/:mangaId/chapters/:chapterId with JSON:
-   { "status": "published" }
+1. POST /api/v1/mangas/:mangaId/chapters with multipart fields `number`, optional `title`, and `images`. This creates a published chapter and its pages together. All write requests require an active ADMIN bearer token.
+2. To edit an existing chapter, PATCH its status to `draft`, then POST /api/v1/mangas/:mangaId/chapters/:chapterId/pages with `images` and optional `startPage` (defaults to 1).
+3. GET /api/v1/mangas/:mangaId/chapters/:chapterId/pages with the admin token to check order and image URLs.
+4. PATCH the chapter with `{ "status": "published" }` after editing.
 
-Each batch accepts one or more JPEG, PNG or WebP images without a fixed file-count limit, at most 10 MiB per image.
+Each image batch accepts 1–100 JPEG, PNG or WebP files, at most 15 MiB per image and 100 MiB combined. The combined limit is enforced while receiving file streams.
 Files are sorted naturally by filename, ignoring case: 1.jpg, 2.jpg, 10.jpg.
 Filenames do not have to start at 1 or be consecutive. For example, sending
 12.jpg, 3.jpg, 5.jpg produces reading order 3.jpg → 5.jpg → 12.jpg.
@@ -33,17 +30,14 @@ R2 uses the same configuration as manga covers. Files go through the API;
 do not set multipart Content-Type manually in Postman. All files are validated before
 uploading. R2 uploads happen outside the database transaction. Before saving, the API
 locks the chapter and rechecks draft status and page conflicts. All page records are
-saved in one transaction. Failed uploads or saves trigger best-effort R2 cleanup;
-cleanup failures are logged with the object key. No partial batch is saved to the DB.
-The existing page migration prevents deleting chapters containing pages.
+saved in one transaction. R2 failures before the database write trigger best-effort cleanup. Once saving starts, failures retain the uploaded objects and log their keys because a lost COMMIT response may hide a successful commit. Reconcile retained keys with database references before deleting them. Manga/chapter deletion removes page records transactionally before cleaning storage.
 Page replacement/deletion and direct .zip/.cbr uploads are not included.
 
-Draft is workflow state, not access control. These routes follow the existing API
-without authentication; public image URLs can be accessed directly.
+Anonymous callers and ordinary readers can only list/read published chapters and their pages. Draft reads require an active ADMIN bearer token; public draft detail/page requests return 404 and a draft list filter returns an empty list. R2 URLs remain public: changing chapter status does not revoke URLs that have already been shared.
 
 ## Import a CBZ
 
-After creating a draft chapter, send:
+After setting an existing chapter to draft, send with an admin bearer token:
 
 POST /mangas/:mangaId/chapters/:chapterId/pages/import
 
@@ -64,6 +58,6 @@ files and __MACOSX metadata are ignored. Encrypted, damaged and unsafe-path arch
 are rejected. No files are extracted onto the server filesystem.
 
 There is no fixed image-count or archive-entry-count limit. Size limits remain:
-10 MiB per image, 100 MiB archive and total extracted images. Unsupported image formats are ignored; no supported
+15 MiB per image, 100 MiB archive and total extracted images. Unsupported image formats are ignored; no supported
 images returns 400. All images are validated before R2 uploads. Import reuses batch
-transaction and cleanup logic; no partial batch is saved when a transaction fails.
+transaction and cleanup logic, retaining objects if a database commit outcome is unknown.

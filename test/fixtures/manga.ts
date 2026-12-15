@@ -4,6 +4,8 @@ export function makeManga(overrides: Partial<Mangas> = {}): Mangas {
   return Object.assign(new Mangas(), {
     id: 'e5969fe8-4968-49bc-b257-c56049f633b7',
     title: 'One Piece',
+    comicType: 'unknown',
+    description: null,
     slug: 'one-piece',
     coverImage: null,
     author: null,

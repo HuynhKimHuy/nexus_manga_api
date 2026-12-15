@@ -10,6 +10,7 @@ import { Mangas, MangaStatus } from '../entities/mangas.entity.js';
 import type { Genre } from '../../genres/entities/genre.entity.js';
 import type { UpdateMangaDto } from '../dto/update-manga.dto.js';
 import { CreateMangaDto } from '../dto/create-manga.dto.js';
+import type { ComicType } from '../types/comic-type.js';
 
 @Injectable()
 export class MangaRepo {
@@ -105,6 +106,7 @@ export class MangaRepo {
     status?: MangaStatus,
     search?: string,
     genre?: string,
+    comicType?: ComicType,
   ): Promise<{ data: Mangas[]; total: number }> {
     const qb = this.mangaRepo
       .createQueryBuilder('manga')
@@ -124,6 +126,9 @@ export class MangaRepo {
         `EXISTS (SELECT 1 FROM tbl_manga_genres mg JOIN tbl_genres g ON g.id = mg.genre_id WHERE mg.manga_id = manga.id AND g.slug = :genre)`,
         { genre },
       );
+    }
+    if (comicType) {
+      qb.andWhere('manga.comicType = :comicType', { comicType });
     }
     const [data, total] = await qb
       .orderBy('manga.createdAt', 'DESC')

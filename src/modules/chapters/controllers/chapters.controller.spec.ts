@@ -12,6 +12,7 @@ import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe.js'
 import { ChapterService } from '../services/chapter.service.js';
 import { ChapterController } from './chapters.controller.js';
 import { Chapters } from '../entities/chapters.entity.js';
+import { makeCbz, pagePng } from '../../../../test/fixtures/cbz.js';
 
 describe('ChapterController HTTP', () => {
   let app: INestApplication<App>;
@@ -21,7 +22,7 @@ describe('ChapterController HTTP', () => {
     mangaId,
     number: '1.00',
     title: null,
-    status: 'draft' as const,
+    status: 'published' as const,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
   });
@@ -72,6 +73,7 @@ describe('ChapterController HTTP', () => {
       1,
       10,
       undefined,
+      false,
     );
     expect(response.body).toMatchObject({
       data: [{ id: chapter.id }],
@@ -92,7 +94,39 @@ describe('ChapterController HTTP', () => {
       2,
       5,
       'published',
+      false,
     );
+  });
+
+  it('creates a published chapter from CBZ using the existing create workflow', async () => {
+    service.createChapter.mockResolvedValueOnce(chapter);
+    const archive = makeCbz([
+      { name: 'pages/2.png', data: pagePng },
+      { name: 'ComicInfo.xml', data: Buffer.from('metadata') },
+      { name: 'pages/1.png', data: pagePng },
+    ]);
+    await request(app.getHttpServer())
+      .post(`${basePath}/import`)
+      .field('number', '2.5')
+      .field('title', ' Chapter 2.5 ')
+      .attach('archive', archive, 'Chapter 2.5.cbz')
+      .expect(201);
+    expect(service.createChapter).toHaveBeenCalledExactlyOnceWith(
+      { mangaId, number: '2.5', title: 'Chapter 2.5' },
+      [
+        expect.objectContaining({ originalname: '2.png', buffer: pagePng }),
+        expect.objectContaining({ originalname: '1.png', buffer: pagePng }),
+      ],
+    );
+  });
+
+  it('rejects invalid CBZ before creating any chapter', async () => {
+    await request(app.getHttpServer())
+      .post(`${basePath}/import`)
+      .field('number', '2')
+      .attach('archive', Buffer.from('broken'), 'chapter.cbz')
+      .expect(400);
+    expect(service.createChapter).not.toHaveBeenCalled();
   });
 
   it.each([

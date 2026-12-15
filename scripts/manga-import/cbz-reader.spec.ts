@@ -79,7 +79,7 @@ it('reports an empty archive and invalid CBZ chapter name', async () => {
 
 it.each([
   ['1.jpg', Buffer.from('not an image'), 'expected JPEG, PNG or WebP'],
-  ['1.png', Buffer.alloc(0), '1 byte to 10 MiB'],
+  ['1.png', Buffer.alloc(0), '1 byte to 15 MiB'],
   ['../1.png', pagePng, 'invalid relative path'],
   ['/1.png', pagePng, 'absolute path'],
 ])(
@@ -166,9 +166,9 @@ it('enforces image count, extracted size and request size limits before upload',
   // Advertised size is validated before decompression (including ZIP bombs).
   const oversized = makeCbz([{ name: '1.png', data: pagePng }]);
   const central = oversized.indexOf(Buffer.from('504b0102', 'hex'));
-  oversized.writeUInt32LE(10 * 1024 * 1024 + 1, central + 24);
+  oversized.writeUInt32LE(15 * 1024 * 1024 + 1, central + 24);
   await writeFile(path, oversized);
-  await expect(scanMangaFolder(root)).rejects.toThrow('1 byte to 10 MiB');
+  await expect(scanMangaFolder(root)).rejects.toThrow('1 byte to 15 MiB');
 });
 
 it.each([false, true])(
