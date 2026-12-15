@@ -7,7 +7,8 @@ import {
 import { apiErrorResponseSchema } from '../../../common/filter/errors/api-error.schema.js';
 
 export const AUTHORIZATION_POLICY = 'authorization-policy';
-export type AuthorizationPolicy = 'admin' | 'profile-owner';
+export type AuthorizationPolicy =
+  'admin' | 'profile-owner' | 'account-reader' | 'chapter-reader';
 
 export function Authorize(policy: AuthorizationPolicy) {
   return applyDecorators(

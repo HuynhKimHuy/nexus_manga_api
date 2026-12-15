@@ -10,7 +10,9 @@ import type { App } from 'supertest/types.js';
 import { AppController } from '../app.controller.js';
 import { AppService } from '../app.service.js';
 import { MangaController } from '../modules/mangas/mangas.controller.js';
-import { MangaService } from '../modules/mangas/mangas.service.js';
+import { MangaService } from '../modules/mangas/services/mangas.service.js';
+import { GenresController } from '../modules/genres/genres.controller.js';
+import { GenreService } from '../modules/genres/service/genre.service.js';
 import { ChapterController } from '../modules/chapters/controllers/chapters.controller.js';
 import { ChapterService } from '../modules/chapters/services/chapter.service.js';
 import { ChapterPagesController } from '../modules/chapters/controllers/chapter-pages.controller.js';
@@ -27,12 +29,14 @@ describe('Swagger documentation', () => {
       controllers: [
         AppController,
         MangaController,
+        GenresController,
         ChapterController,
         ChapterPagesController,
       ],
       providers: [
         { provide: AppService, useValue: {} },
         { provide: MangaService, useValue: {} },
+        { provide: GenreService, useValue: {} },
         { provide: ChapterService, useValue: {} },
         { provide: ChapterPagesService, useValue: {} },
       ],
@@ -157,6 +161,53 @@ describe('Swagger documentation', () => {
         schema: expect.objectContaining({ type: 'string', format: 'uuid' }),
       }),
     );
+  });
+
+  it('documents genre validation, admin access, conflicts and missing IDs', () => {
+    const create = document.paths['/api/v1/genres']?.post;
+    const update = document.paths['/api/v1/genres/{id}']?.patch;
+    const remove = document.paths['/api/v1/genres/{id}']?.delete;
+    expect(create?.requestBody).toMatchObject({
+      content: {
+        'application/json': {
+          schema: {
+            required: ['name', 'slug'],
+            additionalProperties: false,
+            properties: {
+              name: { minLength: 1, maxLength: 100 },
+              slug: { pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$', maxLength: 100 },
+              description: { nullable: true },
+            },
+          },
+        },
+      },
+    });
+    expect(update?.requestBody).toMatchObject({
+      content: { 'application/json': { schema: { minProperties: 1 } } },
+    });
+    for (const operation of [create, update, remove]) {
+      expect(operation?.security).toContainEqual({ bearer: [] });
+      expect(operation?.responses['401']).toBeDefined();
+      expect(operation?.responses['403']).toBeDefined();
+    }
+    for (const operation of [create, update]) {
+      expect(operation?.responses['409']).toMatchObject({
+        description: 'GENRE_SLUG_ALREADY_EXISTS',
+      });
+    }
+    for (const operation of [update, remove]) {
+      expect(operation?.responses['404']).toMatchObject({
+        description: 'GENRE_NOT_FOUND',
+      });
+      expect(operation?.parameters).toContainEqual(
+        expect.objectContaining({
+          name: 'id',
+          schema: expect.objectContaining({ format: 'uuid' }),
+        }),
+      );
+    }
+    expect(remove?.responses['204']).toBeDefined();
+    expect(document.paths['/api/v1/genres']?.get?.security).toBeUndefined();
   });
 
   it('describes actual success and error response formats', () => {

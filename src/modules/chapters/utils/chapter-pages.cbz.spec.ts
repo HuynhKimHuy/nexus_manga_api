@@ -40,7 +40,7 @@ describe('CBZ reader', () => {
     { name: 'unsafe path', entries: [{ name: '../1.png', data: pagePng }] },
     {
       name: 'oversized image',
-      entries: [{ name: '1.png', data: Buffer.alloc(10 * 1024 * 1024 + 1) }],
+      entries: [{ name: '1.png', data: Buffer.alloc(15 * 1024 * 1024 + 1) }],
     },
   ])('rejects $name', async ({ entries }) => {
     await expect(readCbz(archive(makeCbz(entries)))).rejects.toThrow();

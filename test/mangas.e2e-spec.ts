@@ -3,12 +3,12 @@ import { User, UserRole } from '../src/modules/users/entities/user.entity.js';
 import { randomUUID } from 'node:crypto';
 import { Logger, type INestApplication } from '@nestjs/common';
 import { vi } from 'vitest';
-import { MangaService } from '../src/modules/mangas/mangas.service.js';
+import { MangaService } from '../src/modules/mangas/services/mangas.service.js';
 import { ErrorCode } from '../src/common/filter/errors/error-code.js';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { DataSource, Like, QueryFailedError, type Repository } from 'typeorm';
-import { Mangas } from '../src/modules/mangas/mangas.entity.js';
+import { Mangas } from '../src/modules/mangas/entities/mangas.entity.js';
 import {
   createPostgresTestApp,
   postgresTestsEnabled,
@@ -106,6 +106,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
   it('E05 POST /api/v1/mangas returns 201 and persists the full validated DTO', async () => {
     const dto = {
       title: '  Created manga  ',
+      description: 'Chương trình huấn luyện khắc nghiệt dành cho tiền đạo trẻ.',
       slug: `${slugPrefix}created`,
       coverImage: 'https://example.com/cover.jpg',
       author: 'Author',
@@ -142,6 +143,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
       ...dto,
       status: 'ongoing',
       coverImage: null,
+      description: null,
       author: null,
       artist: null,
       releaseYear: null,
@@ -160,7 +162,7 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
   ])(
     'E07 POST /api/v1/mangas returns 400 for %s without inserting',
     async (_name, patch) => {
-      const before = await repository.count();
+      const before = await repository.countBy({ slug: Like(`${slugPrefix}%`) });
       const response = await request(app.getHttpServer())
         .post('/api/v1/mangas')
         .set('Authorization', authorization)
@@ -173,7 +175,9 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
       expect(response.body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
       expect(response.body.error.details.length).toBeGreaterThan(0);
       expect(response.body.requestId).toBe(response.headers['x-request-id']);
-      expect(await repository.count()).toBe(before);
+      expect(await repository.countBy({ slug: Like(`${slugPrefix}%`) })).toBe(
+        before,
+      );
     },
   );
 
@@ -328,16 +332,20 @@ describe.skipIf(!postgresTestsEnabled)('Mangas API (PostgreSQL 18)', () => {
     const response = await request(app.getHttpServer())
       .patch(`/api/v1/mangas/${seeded.id}`)
       .set('Authorization', authorization)
-      .send({ title: ' Updated title ' })
+      .send({ title: ' Updated title ', description: 'Mô tả đã cập nhật.' })
       .expect(200);
     expect(response.body.data).toMatchObject({
       id: seeded.id,
       title: 'Updated title',
+      description: 'Mô tả đã cập nhật.',
       slug: seeded.slug,
     });
     expect((await repository.findOneByOrFail({ id: seeded.id })).title).toBe(
       'Updated title',
     );
+    expect(
+      (await repository.findOneByOrFail({ id: seeded.id })).description,
+    ).toBe('Mô tả đã cập nhật.');
   });
 
   it('E17 successful requests have a server-owned X-Request-ID', async () => {

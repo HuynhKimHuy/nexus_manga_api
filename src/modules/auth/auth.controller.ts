@@ -34,6 +34,7 @@ import {
   type CookieAuthBodyDto,
 } from './dto/refresh.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
+import { LimitAuthAttempts } from './guards/auth-attempt.guard.js';
 import { AuthService } from './service/auth.service.js';
 
 @Controller('auth')
@@ -42,6 +43,7 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('login')
+  @LimitAuthAttempts('login')
   @HttpCode(HttpStatus.OK)
   @ApiLoginDocs()
   async login(

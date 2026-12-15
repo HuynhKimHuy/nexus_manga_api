@@ -9,7 +9,7 @@ Thư mục gốc chỉ giữ `chapters.module.ts`. Controller nhận HTTP reques
 | File                                                  | Công việc                                                                                                   |
 | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | controllers/chapters.controller.ts                    | Nhận request tạo, xem, sửa, xóa chapter; lấy mangaId từ URL. PATCH status=published đi qua đây.             |
-| services/chapter.service.ts                           | Kiểm tra manga/chapter tồn tại, tạo draft, xử lý lỗi nghiệp vụ và gọi repository.                           |
+| services/chapter.service.ts                           | Kiểm tra manga/chapter tồn tại, tạo chapter published kèm ảnh, xử lý lỗi nghiệp vụ và gọi repository.       |
 | repositories/chapters.repo.ts                         | CRUD chapter; khóa chapter và kiểm tra trang liên tục, ready trước khi publish.                             |
 | entities/chapters.entity.ts                           | Ánh xạ bảng tbl_chapters bằng TypeORM.                                                                      |
 | controllers/chapter-pages.controller.ts               | Nhận multipart images/image, đọc tham số, giới hạn số file và gọi service. Khai báo Swagger.                |
@@ -36,8 +36,8 @@ Thư mục gốc chỉ giữ `chapters.module.ts`. Controller nhận HTTP reques
 
 ## Luồng sử dụng API
 
-1. POST /mangas/:mangaId/chapters tạo chapter draft, nhận chapterId.
-2. POST /mangas/:mangaId/chapters/:chapterId/pages nhận nhiều file images, không giới hạn cố định số lượng, và startPage (mặc định 1).
+1. POST /mangas/:mangaId/chapters nhận body và ảnh, tạo chapter published. PATCH chapter về draft để chỉnh sửa ảnh.
+2. POST /mangas/:mangaId/chapters/:chapterId/pages nhận tối đa 100 file images, 15 MiB/ảnh và tổng 100 MiB, và startPage (mặc định 1).
 3. Chuẩn bị toàn bộ ảnh: kiểm tra, sắp 1.jpg → 2.jpg → 10.jpg và đánh số từ startPage.
 4. Kiểm tra chapter thuộc manga, còn draft, khoảng số trang chưa được dùng.
 5. Upload R2 ngoài transaction. Giữ objectKey của từng ảnh để cleanup nếu có lỗi.
@@ -45,18 +45,18 @@ Thư mục gốc chỉ giữ `chapters.module.ts`. Controller nhận HTTP reques
 7. GET /pages xem thứ tự và URL; upload thêm với startPage tiếp theo nếu cần.
 8. PATCH chapter với status=published. Chỉ cho phép khi có ít nhất một trang và tất cả trang ready, liên tục từ 1.
 
-Nếu upload/lưu lỗi: không lưu một phần batch; cố gắng xóa các object của request.
+Nếu R2 lỗi trước khi lưu DB: cố gắng xóa object của request. Nếu DB lỗi sau khi bắt đầu lưu: giữ object và ghi log vì commit có thể đã thành công.
 Nếu cleanup lỗi: ghi objectKey vào log để xử lý. API hiện chưa có cơ chế phục hồi khi
 process bị tắt đột ngột giữa upload và commit.
 
 ## Mức hoàn thiện và việc tiếp theo
 
-Đã có: tạo draft, upload batch theo tên, xem trang, publish có kiểm tra,
+Đã có: tạo chapter published kèm ảnh, upload batch theo tên, xem trang, publish có kiểm tra,
 transaction và cleanup khi lỗi được bắt. Không cần migration mới cho refactor.
 
 Để xác nhận hoàn tất API upload trên môi trường thật:
 
-- Chạy flow với PostgreSQL và bucket R2 thật: tạo draft → 50 ảnh → GET đúng thứ tự → publish.
+- Chạy flow với PostgreSQL và bucket R2 thật: tạo chapter published kèm ảnh → 50 ảnh → GET đúng thứ tự → publish.
 - Test tích hợp với PostgreSQL thật cho rollback giữa batch, hai request trùng số trang,
   và upload đồng thời publish. Các test hiện tại dùng mock cho DB/R2.
 - Kiểm tra ảnh ở URL public và xử lý lỗi R2/DB bằng log đủ thông tin nhưng không lộ credentials.
@@ -65,7 +65,7 @@ transaction và cleanup khi lỗi được bắt. Không cần migration mới c
 
 - Thêm thay/xóa trang, sửa thứ tự để xử lý ảnh đăng nhầm.
 - Quy định xóa chapter có page; hiện khóa ngoại RESTRICT có thể gây 500 chưa được ánh xạ.
-- Phân quyền người đăng và tách API đọc public khỏi quản trị draft. Hiện draft không ẩn URL public.
+- API đọc draft đã yêu cầu ADMIN đang hoạt động; API public chỉ trả published. URL R2 đã chia sẻ vẫn truy cập trực tiếp được.
 - Nếu cần xác nhận đủ tổng số ảnh, thêm số trang dự kiến; hiện trang 1–3 vẫn publish được dù người đăng định gửi 50 trang.
 - Nếu cần phục hồi sau crash, thêm quy trình đối soát/dọn object mồ côi; không gộp vào refactor này.
 

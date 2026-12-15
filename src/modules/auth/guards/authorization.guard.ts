@@ -30,8 +30,11 @@ export class AuthorizationGuard implements CanActivate {
     );
     if (!policy) return true;
 
-    await this.authentication.canActivate(context);
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    request.canReadDrafts = false;
+    if (policy === 'chapter-reader' && !request.headers.authorization)
+      return true;
+    await this.authentication.canActivate(context);
     const claims = request.user;
     if (!claims) throw new BusinessException(ErrorCode.UNAUTHORIZED);
 
@@ -49,9 +52,21 @@ export class AuthorizationGuard implements CanActivate {
       });
     if (user.status !== UserStatus.ACTIVE)
       throw new BusinessException(ErrorCode.FORBIDDEN);
+    if (policy === 'chapter-reader') {
+      request.canReadDrafts = user.role === UserRole.ADMIN;
+      return true;
+    }
     if (policy === 'admin' && user.role !== UserRole.ADMIN)
       throw new BusinessException(ErrorCode.FORBIDDEN);
     const profileId = request.params.id;
+    if (
+      policy === 'account-reader' &&
+      user.role !== UserRole.ADMIN &&
+      (typeof profileId !== 'string' ||
+        profileId.toLowerCase() !== claims.sub.toLowerCase())
+    ) {
+      throw new BusinessException(ErrorCode.FORBIDDEN);
+    }
     if (
       policy === 'profile-owner' &&
       (typeof profileId !== 'string' ||

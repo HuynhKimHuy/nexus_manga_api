@@ -12,6 +12,7 @@ import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe.js'
 import { ChapterService } from '../services/chapter.service.js';
 import { ChapterController } from './chapters.controller.js';
 import { Chapters } from '../entities/chapters.entity.js';
+import { makeCbz, pagePng } from '../../../../test/fixtures/cbz.js';
 
 describe('ChapterController HTTP', () => {
   let app: INestApplication<App>;
@@ -21,7 +22,7 @@ describe('ChapterController HTTP', () => {
     mangaId,
     number: '1.00',
     title: null,
-    status: 'draft' as const,
+    status: 'published' as const,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
   });
@@ -72,6 +73,7 @@ describe('ChapterController HTTP', () => {
       1,
       10,
       undefined,
+      false,
     );
     expect(response.body).toMatchObject({
       data: [{ id: chapter.id }],
@@ -92,7 +94,39 @@ describe('ChapterController HTTP', () => {
       2,
       5,
       'published',
+      false,
     );
+  });
+
+  it('creates a published chapter from CBZ using the existing create workflow', async () => {
+    service.createChapter.mockResolvedValueOnce(chapter);
+    const archive = makeCbz([
+      { name: 'pages/2.png', data: pagePng },
+      { name: 'ComicInfo.xml', data: Buffer.from('metadata') },
+      { name: 'pages/1.png', data: pagePng },
+    ]);
+    await request(app.getHttpServer())
+      .post(`${basePath}/import`)
+      .field('number', '2.5')
+      .field('title', ' Chapter 2.5 ')
+      .attach('archive', archive, 'Chapter 2.5.cbz')
+      .expect(201);
+    expect(service.createChapter).toHaveBeenCalledExactlyOnceWith(
+      { mangaId, number: '2.5', title: 'Chapter 2.5' },
+      [
+        expect.objectContaining({ originalname: '2.png', buffer: pagePng }),
+        expect.objectContaining({ originalname: '1.png', buffer: pagePng }),
+      ],
+    );
+  });
+
+  it('rejects invalid CBZ before creating any chapter', async () => {
+    await request(app.getHttpServer())
+      .post(`${basePath}/import`)
+      .field('number', '2')
+      .attach('archive', Buffer.from('broken'), 'chapter.cbz')
+      .expect(400);
+    expect(service.createChapter).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -152,13 +186,23 @@ describe('ChapterController HTTP', () => {
     service.createChapter.mockResolvedValueOnce(chapter);
     await request(app.getHttpServer())
       .post(basePath)
-      .send({ number: '1', title: ' Chapter 1 ' })
+      .field('number', '1')
+      .field('title', ' Chapter 1 ')
+      .attach('images', Buffer.from('png'), '1.png')
       .expect(201);
-    expect(service.createChapter).toHaveBeenCalledExactlyOnceWith({
-      mangaId,
-      number: '1',
-      title: 'Chapter 1',
-    });
+    expect(service.createChapter).toHaveBeenCalledExactlyOnceWith(
+      {
+        mangaId,
+        number: '1',
+        title: 'Chapter 1',
+      },
+      [
+        expect.objectContaining({
+          originalname: '1.png',
+          mimetype: 'image/png',
+        }),
+      ],
+    );
   });
 
   it.each([
@@ -166,6 +210,7 @@ describe('ChapterController HTTP', () => {
     { number: '0' },
     { number: '1', mangaId },
     { number: '1', status: 'ongoing' },
+    { number: '1', status: 'draft' },
   ])('rejects invalid create body %j', async (body) => {
     await request(app.getHttpServer()).post(basePath).send(body).expect(400);
     expect(service.createChapter).not.toHaveBeenCalled();
@@ -237,10 +282,9 @@ describe('ChapterController HTTP', () => {
     const detail = document.paths['/mangas/{mangaId}/chapters/{id}'];
     expect(collection?.post?.requestBody).toMatchObject({
       content: {
-        'application/json': {
+        'multipart/form-data': {
           schema: {
-            required: ['number'],
-            additionalProperties: false,
+            required: ['number', 'images'],
             properties: { number: { type: 'string' } },
           },
         },

@@ -80,11 +80,11 @@ export class ChapterPagesRepo {
       throw new ConflictException('Page number already exists.');
   }
 
-  async list(mangaId: string, chapterId: string) {
+  async list(mangaId: string, chapterId: string, includeDrafts = false) {
     const chapter = await this.db
       .getRepository(Chapters)
       .findOneBy({ id: chapterId, mangaId });
-    if (!chapter)
+    if (!chapter || (!includeDrafts && chapter.status !== 'published'))
       throw new NotFoundException('Chapter not found in this manga.');
     const pages: {
       id: string;

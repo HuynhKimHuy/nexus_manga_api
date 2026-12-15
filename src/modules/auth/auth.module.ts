@@ -1,6 +1,7 @@
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { AuthAttemptGuard } from './guards/auth-attempt.guard.js';
 import { AuthorizationGuard } from './guards/authorization.guard.js';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule, type JwtModuleOptions } from '@nestjs/jwt';
@@ -33,6 +34,8 @@ import { RefreshTokenRepo } from './repositories/refresh-token.repo.js';
   ],
   controllers: [AuthController],
   providers: [
+    AuthAttemptGuard,
+    { provide: APP_GUARD, useExisting: AuthAttemptGuard },
     AuthorizationGuard,
     { provide: APP_GUARD, useExisting: AuthorizationGuard },
     JwtAuthGuard,
