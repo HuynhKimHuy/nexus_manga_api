@@ -20,6 +20,7 @@ const password = '  PasswordABC123  ';
 const user = toUserResponse(makeUser());
 const profile = toUserProfileResponse(makeUserProfile());
 const users = {
+  list: vi.fn<UserService['list']>(),
   register: vi.fn<UserService['register']>(),
   findById: vi.fn<UserService['findById']>(),
 };
@@ -56,6 +57,37 @@ afterAll(async () => {
 });
 
 describe('UserController HTTP', () => {
+  it('lists registered accounts with pagination metadata', async () => {
+    users.list.mockResolvedValueOnce({
+      data: [user],
+      meta: { page: 2, limit: 20, total: 21, totalPages: 2 },
+    });
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/users?page=2&search=reader')
+      .expect(200);
+    expect(users.list).toHaveBeenCalledWith({
+      page: 2,
+      limit: 20,
+      search: 'reader',
+    });
+    expect(response.body.data).toEqual([user]);
+    expect(response.body.meta.total).toBe(21);
+  });
+
+  it.each([
+    'page=0',
+    'limit=51',
+    'page=1.5',
+    'page=1000001',
+    'search=',
+    'role=ADMIN',
+  ])('rejects invalid directory query %s', async (query) => {
+    await request(app.getHttpServer())
+      .get(`/api/v1/users?${query}`)
+      .expect(400);
+    expect(users.list).not.toHaveBeenCalled();
+  });
+
   it('registers only the account', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/users')
