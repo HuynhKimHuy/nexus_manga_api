@@ -173,6 +173,47 @@ describe('Authorization policies over HTTP', () => {
       .expect(204);
     expect(mangas.deleteById).toHaveBeenCalledWith(mangaId);
   });
+  it('rejects anonymous account reads without leaking account fields', async () => {
+    const response = await request(app.getHttpServer())
+      .get(`/api/v1/users/${user.id}`)
+      .expect(401);
+    expect(users.findById).not.toHaveBeenCalled();
+    expect(JSON.stringify(response.body)).not.toContain(user.email);
+  });
+  it('allows owners to read their account using an uppercase UUID', async () => {
+    await request(app.getHttpServer())
+      .get(`/api/v1/users/${user.id.toUpperCase()}`)
+      .set('Authorization', authorization)
+      .expect(200);
+  });
+  it('rejects readers accessing another account', async () => {
+    await request(app.getHttpServer())
+      .get(`/api/v1/users/${mangaId}`)
+      .set('Authorization', authorization)
+      .expect(403);
+    expect(users.findById).toHaveBeenCalledTimes(1);
+    expect(users.findById).toHaveBeenCalledWith(user.id);
+  });
+  it('allows admins to read another account', async () => {
+    users.findById.mockResolvedValue({ ...user, role: UserRole.ADMIN });
+    await request(app.getHttpServer())
+      .get(`/api/v1/users/${mangaId}`)
+      .set('Authorization', authorization)
+      .expect(200);
+    expect(users.findById).toHaveBeenCalledWith(mangaId);
+  });
+  it('rejects banned admins reading account details', async () => {
+    users.findById.mockResolvedValue({
+      ...user,
+      role: UserRole.ADMIN,
+      status: UserStatus.BANNED,
+    });
+    await request(app.getHttpServer())
+      .get(`/api/v1/users/${mangaId}`)
+      .set('Authorization', authorization)
+      .expect(403);
+    expect(users.findById).toHaveBeenCalledTimes(1);
+  });
   it('requires authentication for profile updates', async () => {
     await request(app.getHttpServer())
       .patch(`/api/v1/users/${user.id}/profile`)
@@ -283,6 +324,7 @@ describe('Authorization policies over HTTP', () => {
       doc.paths[`${pagesTemplate}/import`]?.post,
       doc.paths[`${pagesTemplate}/{pageNumber}`]?.post,
       doc.paths['/api/v1/users/{id}/profile']?.patch,
+      doc.paths['/api/v1/users/{id}']?.get,
     ];
     for (const operation of operations) {
       expect(operation?.security).toEqual([{ bearer: [] }]);

@@ -102,6 +102,7 @@ describe('ChapterService', () => {
         2,
         10,
         'published',
+        false,
       );
     },
   );

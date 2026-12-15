@@ -80,7 +80,7 @@ export async function inspectCbz(
           entry.uncompressedSize > MAX_PAGE_BYTES
         )
           throw new Error(
-            `${entryPath}: each image must contain 1 byte to 10 MiB`,
+            `${entryPath}: each image must contain 1 byte to 15 MiB`,
           );
         if (totalBytes + entry.uncompressedSize > MAX_CBZ_BYTES)
           throw new Error(`${entryPath}: extracted CBZ images exceed 100 MiB`);

@@ -35,7 +35,7 @@ async function inspectImage(path: string, name: string): Promise<ImportImage> {
   try {
     const info = await file.stat();
     if (!info.isFile() || info.size < 1 || info.size > MAX_PAGE_BYTES)
-      throw new Error(`${path}: each image must contain 1 byte to 10 MiB`);
+      throw new Error(`${path}: each image must contain 1 byte to 15 MiB`);
     const header = Buffer.alloc(12);
     const { bytesRead } = await file.read(header, 0, header.length, 0);
     let contentType: ImportImage['contentType'];

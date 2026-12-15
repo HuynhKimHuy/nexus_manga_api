@@ -283,16 +283,13 @@ describe.skipIf(!postgresTestsEnabled)(
     });
     it('rejects an invalid token without uploading images or creating chapters', async () => {
       const upload = vi.spyOn(app.get(R2StorageService), 'uploadObject');
-      const results = await new MangaImportService({
-        ...options,
-        token: 'invalid-token',
-        concurrency: 1,
-      }).importManga(await scanMangaFolder(root), () => {});
-      expect(results.map((r) => r.status)).toEqual([
-        'failed',
-        'skipped',
-        'skipped',
-      ]);
+      await expect(
+        new MangaImportService({
+          ...options,
+          token: 'invalid-token',
+          concurrency: 1,
+        }).importManga(await scanMangaFolder(root), () => {}),
+      ).rejects.toMatchObject({ status: 401 });
       expect(upload).not.toHaveBeenCalled();
       expect(
         await db.getRepository(Chapters).countBy({ mangaId: options.mangaId }),

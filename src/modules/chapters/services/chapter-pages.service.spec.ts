@@ -48,18 +48,20 @@ describe('Chapter page upload', () => {
         .map((call) => call[1][2]),
     ).toEqual([1, 2, 3, 4]);
   });
-  it('cleans all objects when committing the batch fails', async () => {
+  it('retains objects when the database commit outcome is unknown', async () => {
     const { service, file, storage, db } = setup();
     db.transaction.mockRejectedValueOnce(new Error('transaction failed'));
     await expect(
       service.uploadBatch('manga', 'chapter', 1, [file, file]),
     ).rejects.toThrow('transaction failed');
-    expect(storage.deleteObject).toHaveBeenCalledTimes(2);
+    expect(storage.deleteObject).not.toHaveBeenCalled();
   });
   it('returns numeric sizes and public URLs from an ordered page query', async () => {
     const db = {
       getRepository: () => ({
-        findOneBy: vi.fn().mockResolvedValue({ id: 'chapter' }),
+        findOneBy: vi
+          .fn()
+          .mockResolvedValue({ id: 'chapter', status: 'published' }),
       }),
       query: vi.fn().mockResolvedValue([
         {
@@ -131,7 +133,7 @@ describe('Chapter page upload', () => {
     expect(db.transaction).not.toHaveBeenCalled();
   });
   it.each(['published', 'duplicate'])(
-    'rechecks %s after uploading and cleans up',
+    'rechecks %s after uploading and retains objects when saving fails',
     async (reason) => {
       const { service, file, storage, manager } = setup();
       if (reason === 'published')
@@ -145,7 +147,7 @@ describe('Chapter page upload', () => {
       await expect(
         service.uploadBatch('manga', 'chapter', 1, [file]),
       ).rejects.toThrow();
-      expect(storage.deleteObject).toHaveBeenCalledTimes(1);
+      expect(storage.deleteObject).not.toHaveBeenCalled();
       expect(
         manager.query.mock.calls.some((call) => call[0].startsWith('INSERT')),
       ).toBe(false);
@@ -192,7 +194,7 @@ describe('Chapter page upload', () => {
       expect(storage.uploadObject).not.toHaveBeenCalled();
     },
   );
-  it('cleans up R2 when saving the page fails', async () => {
+  it('retains R2 objects when saving the page fails', async () => {
     const { service, file, manager, storage } = setup();
     manager.query
       .mockReset()
@@ -202,9 +204,7 @@ describe('Chapter page upload', () => {
     await expect(service.upload('manga', 'chapter', 1, file)).rejects.toThrow(
       'DB failure',
     );
-    expect(storage.deleteObject).toHaveBeenCalledWith(
-      storage.uploadObject.mock.calls[0][0],
-    );
+    expect(storage.deleteObject).not.toHaveBeenCalled();
   });
   it('rejects fake images and invalid positions', async () => {
     const { service, file, storage } = setup();

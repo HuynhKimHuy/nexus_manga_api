@@ -1,10 +1,13 @@
 import { z } from 'zod';
 import type { SchemaObject } from '@nestjs/swagger';
 import type { MangaStatus } from '../entities/mangas.entity.js';
+import { COMIC_TYPES } from '../types/comic-type.js';
 
 export const createMangaSchema = z
   .strictObject({
     title: z.string().trim().min(1).max(255),
+    description: z.string().optional(),
+    comicType: z.enum(COMIC_TYPES).optional(),
     slug: z
       .string()
       .max(255)

@@ -1,4 +1,5 @@
 import { createMangaSchema } from './create-manga.dto.js';
+import { updateMangaSchema } from './update-manga.dto.js';
 
 describe('createMangaSchema', () => {
   const minimal = { title: 'One Piece', slug: 'one-piece' };
@@ -17,6 +18,7 @@ describe('createMangaSchema', () => {
   it('Z03 accepts all optional fields together', () => {
     const dto = {
       ...minimal,
+      description: 'Cuộc phiêu lưu trên biển.',
       coverImage: 'https://example.com/cover.jpg',
       author: 'Eiichiro Oda',
       artist: 'Eiichiro Oda',
@@ -24,6 +26,34 @@ describe('createMangaSchema', () => {
       releaseYear: 1997,
     };
     expect(createMangaSchema.parse(dto)).toEqual(dto);
+  });
+
+  it('accepts the Blue Lock create body with a Vietnamese description', () => {
+    const dto = {
+      title: 'Blue Lock',
+      slug: 'blue-lock',
+      description:
+        'Sau thất bại tại World Cup 2018, Liên đoàn Bóng đá Nhật Bản khởi động dự án Blue Lock nhằm đào tạo tiền đạo xuất sắc nhất thế giới. Ba trăm cầu thủ trẻ tài năng được tập hợp trong một chương trình huấn luyện khắc nghiệt, nơi chỉ những người sở hữu thực lực, bản ngã và khát khao chiến thắng mãnh liệt mới có thể tồn tại. Yoichi Isagi, một tiền đạo trẻ đầy tham vọng, bước vào cuộc cạnh tranh khốc liệt để vượt qua giới hạn bản thân và trở thành tiền đạo số một thế giới.',
+      author: 'Muneyuki Kaneshiro',
+      artist: 'Yusuke Nomura',
+      status: 'ongoing',
+      releaseYear: 2018,
+      isFeatured: true,
+      genreIds: [
+        'ced0fbb5-56d0-4652-9625-dc64c2b975c7',
+        'c1c1c57a-f2ad-4213-a50e-c4231df26959',
+        '5f8a8af4-77f2-4197-a3c3-044fbff6e8b8',
+        '3d3b630b-5d20-4db2-a2cc-6b213e08920c',
+        '4177ec94-76e8-40dd-ad0a-e27c3184af60',
+      ],
+    };
+    expect(createMangaSchema.parse(dto)).toEqual(dto);
+  });
+
+  it('accepts a description-only update including clearing with an empty string', () => {
+    for (const description of ['Mô tả mới.', '']) {
+      expect(updateMangaSchema.parse({ description })).toEqual({ description });
+    }
   });
 
   it.each([
@@ -83,6 +113,7 @@ describe('createMangaSchema', () => {
     ['non-string author', { author: 123 }, 'author'],
     ['artist longer than 150', { artist: 'a'.repeat(151) }, 'artist'],
     ['non-string artist', { artist: 123 }, 'artist'],
+    ['non-string description', { description: 123 }, 'description'],
     ['unknown status', { status: 'finished' }, 'status'],
     ['uppercase status', { status: 'ONGOING' }, 'status'],
     ['zero releaseYear', { releaseYear: 0 }, 'releaseYear'],
@@ -101,14 +132,18 @@ describe('createMangaSchema', () => {
     }
   });
 
-  it.each(['coverImage', 'author', 'artist', 'status', 'releaseYear'])(
-    'Z-null rejects explicit null for optional %s',
-    (field) => {
-      expect(
-        createMangaSchema.safeParse({ ...minimal, [field]: null }).success,
-      ).toBe(false);
-    },
-  );
+  it.each([
+    'coverImage',
+    'description',
+    'author',
+    'artist',
+    'status',
+    'releaseYear',
+  ])('Z-null rejects explicit null for optional %s', (field) => {
+    expect(
+      createMangaSchema.safeParse({ ...minimal, [field]: null }).success,
+    ).toBe(false);
+  });
 
   it.each(['id', 'views', 'rating', 'createdAt', 'updatedAt', 'unexpected'])(
     'Z-strict rejects unauthorized field %s',

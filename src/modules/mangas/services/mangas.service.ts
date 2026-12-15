@@ -1,7 +1,8 @@
 import type {} from 'multer';
 import { randomUUID } from 'node:crypto';
 import { R2StorageService } from '../../storage/r2-storage-service.js';
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { validateImage } from '../../chapters/utils/chapter-pages.upload.js';
 import { BusinessException } from '../../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../../common/filter/errors/error-code.js';
 import { GenreRepository } from '../../genres/repositories/genre.repo.js';
@@ -12,6 +13,7 @@ import { MangaRepo } from '../repositories/mangas.repo.js';
 import { CreateMangaDto } from '../dto/create-manga.dto.js';
 
 import type { UpdateMangaDto } from '../dto/update-manga.dto.js';
+import type { ComicType } from '../types/comic-type.js';
 
 @Injectable()
 export class MangaService {
@@ -62,7 +64,7 @@ export class MangaService {
       try {
         return await this.persistManga({ ...dto, coverImage: cover.url });
       } catch (error) {
-        await this.deleteCover(cover.key);
+        this.logger.error(`Manga save failed; retained R2 cover: ${cover.key}`);
         this.rethrowWriteError(error);
       }
     }
@@ -81,7 +83,7 @@ export class MangaService {
       await this.mangaRepo.updateById(id, { coverImage: cover.url });
       return this.findById(id);
     } catch (error) {
-      await this.deleteCover(cover.key);
+      this.logger.error(`Cover save failed; retained R2 cover: ${cover.key}`);
       throw error;
     }
   }
@@ -92,6 +94,7 @@ export class MangaService {
     status?: MangaStatus,
     search?: string,
     genre?: string,
+    comicType?: ComicType,
   ): Promise<{
     data: Mangas[];
     meta: {
@@ -107,6 +110,7 @@ export class MangaService {
       status,
       search,
       genre,
+      comicType,
     );
     const totalPages = Math.ceil(total / limit);
     return {
@@ -193,31 +197,19 @@ export class MangaService {
   }
 
   private async uploadCoverFile(file: Express.Multer.File) {
+    if (!file.buffer.length || file.buffer.length > 5 * 1024 * 1024)
+      throw new BadRequestException('Cover must contain 1 byte to 5 MiB.');
+    const contentType = validateImage(file);
     const extensions: Record<string, string> = {
       'image/jpeg': 'jpg',
       'image/png': 'png',
       'image/webp': 'webp',
     };
-    const extension = extensions[file.mimetype];
-    if (!extension) {
-      throw new Error('Unsupported cover image type');
-    }
+    const extension = extensions[contentType];
 
     const key = `mangas/covers/${randomUUID()}.${extension}`;
-    const url = await this.storage.uploadObject(
-      key,
-      file.buffer,
-      file.mimetype,
-    );
+    const url = await this.storage.uploadObject(key, file.buffer, contentType);
     return { key, url };
-  }
-
-  private async deleteCover(key: string): Promise<void> {
-    try {
-      await this.storage.deleteObject(key);
-    } catch {
-      this.logger.error(`Failed to clean up manga cover: ${key}`);
-    }
   }
 
   private rethrowWriteError(error: unknown, resourceId?: string): never {

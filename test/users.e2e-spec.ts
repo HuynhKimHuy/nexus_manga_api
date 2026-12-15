@@ -107,6 +107,7 @@ describe.skipIf(!postgresTestsEnabled)(
         (
           await request(app.getHttpServer())
             .get(`/api/v1/users/${id}`)
+            .set('Authorization', await testAuthorization(app, id))
             .expect(200)
         ).body.data,
       ).toEqual(registration.body.data);
