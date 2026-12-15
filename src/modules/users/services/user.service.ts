@@ -1,3 +1,4 @@
+import type { ListUsersQueryDto } from '../dto/list-users-query.dto.js';
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError } from 'typeorm';
@@ -43,6 +44,19 @@ export class UserService {
       }
       throw error;
     }
+  }
+
+  async list(query: ListUsersQueryDto) {
+    const [users, total] = await this.users.list(query);
+    return {
+      data: users.map(toUserResponse),
+      meta: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages: Math.ceil(total / query.limit),
+      },
+    };
   }
 
   async findById(id: string): Promise<UserResponse> {
