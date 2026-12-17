@@ -11,6 +11,7 @@ import type { Chapters, ChapterStatus } from '../entities/chapters.entity.js';
 import type { CreateChapterDto } from '../dto/create-chapter.dto.js';
 import type { UpdateChapterDto } from '../dto/update-chapter.dto.js';
 import { ChapterRepo } from '../repositories/chapters.repo.js';
+import { runWorkerPool } from '../../../common/concurrency/worker.pool.js';
 
 @Injectable()
 export class ChapterService {
@@ -19,7 +20,7 @@ export class ChapterService {
     private readonly chapterRepo: ChapterRepo,
     private readonly mangaRepo: MangaRepo,
     private readonly storage: R2StorageService,
-  ) {}
+  ) { }
 
   async findAll(): Promise<Chapters[]> {
     return this.chapterRepo.findAll();
@@ -106,22 +107,28 @@ export class ChapterService {
     const uploaded: StoredPage[] = [];
     let saving = false;
     try {
-      for (const page of prepared) {
-        attempted.push(page.objectKey);
-        const url = await this.storage.uploadObject(
-          page.objectKey,
-          page.file.buffer,
-          page.contentType,
-        );
-        uploaded.push({
-          id: randomUUID(),
-          pageNumber: page.pageNumber,
-          objectKey: page.objectKey,
-          contentType: page.contentType,
-          sizeBytes: page.file.buffer.length,
-          url,
-        });
-      }
+      const uploaded = await runWorkerPool(
+        prepared,
+        4,
+        async (page): Promise<StoredPage> => {
+          attempted.push(page.objectKey);
+
+          const url = await this.storage.uploadObject(
+            page.objectKey,
+            page.file.buffer,
+            page.contentType,
+          );
+
+          return {
+            id: randomUUID(),
+            pageNumber: page.pageNumber,
+            objectKey: page.objectKey,
+            contentType: page.contentType,
+            sizeBytes: page.file.buffer.length,
+            url,
+          };
+        },
+      );
       saving = true;
       return await this.chapterRepo.createWithPages(
         { ...dto, status: 'published' },

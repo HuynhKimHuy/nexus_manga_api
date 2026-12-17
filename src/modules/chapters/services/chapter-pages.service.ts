@@ -6,6 +6,7 @@ import { preparePages } from '../utils/chapter-pages.upload.js';
 import type { PageResponse } from '../dto/page-response.dto.js';
 import type { StoredPage, PageImage } from '../types/chapter-page.type.js';
 import { readCbz } from '../utils/chapter-pages.cbz.js';
+import { runWorkerPool } from '../../../common/concurrency/worker.pool.js';
 
 @Injectable()
 export class ChapterPagesService {
@@ -44,26 +45,30 @@ export class ChapterPagesService {
     );
 
     const attemptedKeys: string[] = [];
-    const uploaded: StoredPage[] = [];
+    let uploaded: StoredPage[];
     let saving = false;
     try {
       // R2 calls stay outside the database transaction.
-      for (const page of prepared) {
-        attemptedKeys.push(page.objectKey);
-        const url = await this.storage.uploadObject(
-          page.objectKey,
-          page.file.buffer,
-          page.contentType,
-        );
-        uploaded.push({
-          id: randomUUID(),
-          pageNumber: page.pageNumber,
-          objectKey: page.objectKey,
-          contentType: page.contentType,
-          sizeBytes: page.file.buffer.length,
-          url,
-        });
-      }
+      uploaded = await runWorkerPool(
+        prepared,
+        4,
+        async (page): Promise<StoredPage> => {
+          attemptedKeys.push(page.objectKey);
+          const url = await this.storage.uploadObject(
+            page.objectKey,
+            page.file.buffer,
+            page.contentType,
+          );
+          return {
+            id: randomUUID(),
+            pageNumber: page.pageNumber,
+            objectKey: page.objectKey,
+            contentType: page.contentType,
+            sizeBytes: page.file.buffer.length,
+            url,
+          };
+        },
+      );
       saving = true;
       await this.pagesRepo.saveBatch(mangaId, chapterId, uploaded);
     } catch (error) {
