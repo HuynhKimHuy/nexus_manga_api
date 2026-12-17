@@ -1,8 +1,9 @@
+import { uploadPreparedPages } from '../utils/chapter-pages.storage.js';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { R2StorageService } from '../../storage/r2-storage-service.js';
 import { MAX_PAGE_BYTES, preparePages } from '../utils/chapter-pages.upload.js';
-import type { PageImage, StoredPage } from '../types/chapter-page.type.js';
+import type { PageImage } from '../types/chapter-page.type.js';
 import { QueryFailedError } from 'typeorm';
 import { BusinessException } from '../../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../../common/filter/errors/error-code.js';
@@ -11,7 +12,6 @@ import type { Chapters, ChapterStatus } from '../entities/chapters.entity.js';
 import type { CreateChapterDto } from '../dto/create-chapter.dto.js';
 import type { UpdateChapterDto } from '../dto/update-chapter.dto.js';
 import { ChapterRepo } from '../repositories/chapters.repo.js';
-import { runWorkerPool } from '../../../common/concurrency/worker.pool.js';
 
 @Injectable()
 export class ChapterService {
@@ -20,7 +20,7 @@ export class ChapterService {
     private readonly chapterRepo: ChapterRepo,
     private readonly mangaRepo: MangaRepo,
     private readonly storage: R2StorageService,
-  ) { }
+  ) {}
 
   async findAll(): Promise<Chapters[]> {
     return this.chapterRepo.findAll();
@@ -104,30 +104,12 @@ export class ChapterService {
     if (await this.chapterRepo.findByNumber(dto.mangaId, dto.number))
       throw new BusinessException(ErrorCode.CHAPTER_NUMBER_ALREADY_EXISTS);
     const attempted: string[] = [];
-    const uploaded: StoredPage[] = [];
     let saving = false;
     try {
-      const uploaded = await runWorkerPool(
+      const uploaded = await uploadPreparedPages(
         prepared,
-        4,
-        async (page): Promise<StoredPage> => {
-          attempted.push(page.objectKey);
-
-          const url = await this.storage.uploadObject(
-            page.objectKey,
-            page.file.buffer,
-            page.contentType,
-          );
-
-          return {
-            id: randomUUID(),
-            pageNumber: page.pageNumber,
-            objectKey: page.objectKey,
-            contentType: page.contentType,
-            sizeBytes: page.file.buffer.length,
-            url,
-          };
-        },
+        this.storage,
+        attempted,
       );
       saving = true;
       return await this.chapterRepo.createWithPages(

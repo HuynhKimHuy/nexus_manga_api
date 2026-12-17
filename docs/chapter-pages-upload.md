@@ -28,7 +28,7 @@ the API cannot know whether you intended to upload additional pages.
 
 R2 uses the same configuration as manga covers. Files go through the API;
 do not set multipart Content-Type manually in Postman. All files are validated before
-uploading. R2 uploads happen outside the database transaction. Before saving, the API
+uploading. R2 uploads happen outside the database transaction, with at most eight concurrent image uploads per request. Page order is preserved regardless of upload completion order. On an upload failure, no new images are scheduled and all in-flight uploads settle before cleanup begins. Before saving, the API
 locks the chapter and rechecks draft status and page conflicts. All page records are
 saved in one transaction. R2 failures before the database write trigger best-effort cleanup. Once saving starts, failures retain the uploaded objects and log their keys because a lost COMMIT response may hide a successful commit. Reconcile retained keys with database references before deleting them. Manga/chapter deletion removes page records transactionally before cleaning storage.
 Page replacement/deletion and direct .zip/.cbr uploads are not included.

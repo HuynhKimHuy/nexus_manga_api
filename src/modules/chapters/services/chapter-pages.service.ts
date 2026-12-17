@@ -1,12 +1,11 @@
+import { uploadPreparedPages } from '../utils/chapter-pages.storage.js';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
 import { R2StorageService } from '../../storage/r2-storage-service.js';
 import { ChapterPagesRepo } from '../repositories/chapter-pages.repo.js';
 import { preparePages } from '../utils/chapter-pages.upload.js';
 import type { PageResponse } from '../dto/page-response.dto.js';
-import type { StoredPage, PageImage } from '../types/chapter-page.type.js';
+import type { PageImage } from '../types/chapter-page.type.js';
 import { readCbz } from '../utils/chapter-pages.cbz.js';
-import { runWorkerPool } from '../../../common/concurrency/worker.pool.js';
 
 @Injectable()
 export class ChapterPagesService {
@@ -45,32 +44,19 @@ export class ChapterPagesService {
     );
 
     const attemptedKeys: string[] = [];
-    let uploaded: StoredPage[];
     let saving = false;
     try {
       // R2 calls stay outside the database transaction.
-      uploaded = await runWorkerPool(
+      const uploaded = await uploadPreparedPages(
         prepared,
-        4,
-        async (page): Promise<StoredPage> => {
-          attemptedKeys.push(page.objectKey);
-          const url = await this.storage.uploadObject(
-            page.objectKey,
-            page.file.buffer,
-            page.contentType,
-          );
-          return {
-            id: randomUUID(),
-            pageNumber: page.pageNumber,
-            objectKey: page.objectKey,
-            contentType: page.contentType,
-            sizeBytes: page.file.buffer.length,
-            url,
-          };
-        },
+        this.storage,
+        attemptedKeys,
       );
       saving = true;
       await this.pagesRepo.saveBatch(mangaId, chapterId, uploaded);
+      return {
+        pages: uploaded.map(({ objectKey: _objectKey, ...page }) => page),
+      };
     } catch (error) {
       // A lost COMMIT response does not prove rollback. Keep objects once the
       // database write starts so a committed page never loses its image.
@@ -81,9 +67,6 @@ export class ChapterPagesService {
         );
       throw error;
     }
-    return {
-      pages: uploaded.map(({ objectKey: _objectKey, ...page }) => page),
-    };
   }
 
   async list(

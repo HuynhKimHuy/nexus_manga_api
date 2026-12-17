@@ -69,27 +69,28 @@ function controlledUploads(count: number) {
 }
 
 describe('Chapter page upload', () => {
-  it('runs exactly four uploads and starts a queued image only when a slot is free', async () => {
+  it('runs exactly eight uploads and starts a queued image only when a slot is free', async () => {
     const { service, storage, pending, active, files, saveBatch } =
-      controlledUploads(7);
+      controlledUploads(11);
     const result = service.uploadBatch('manga', 'chapter', 1, files);
     await flushUploads();
-    expect(storage.uploadObject).toHaveBeenCalledTimes(4);
-    expect([...active]).toEqual([0, 1, 2, 3]);
+    expect(storage.uploadObject).toHaveBeenCalledTimes(8);
+    expect([...active]).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     expect(saveBatch).not.toHaveBeenCalled();
 
     for (const index of [0, 1, 2]) {
       pending[index].resolve(`url-${index}`);
       await flushUploads();
-      expect(storage.uploadObject).toHaveBeenCalledTimes(5 + index);
-      expect(active.size).toBe(4);
-      expect(active.has(4 + index)).toBe(true);
+      expect(storage.uploadObject).toHaveBeenCalledTimes(9 + index);
+      expect(active.size).toBe(8);
+      expect(active.has(8 + index)).toBe(true);
       expect(saveBatch).not.toHaveBeenCalled();
     }
-    for (const index of [3, 4, 5, 6]) pending[index].resolve(`url-${index}`);
+    for (const index of [3, 4, 5, 6, 7, 8, 9, 10])
+      pending[index].resolve(`url-${index}`);
     await result;
     expect(active.size).toBe(0);
-    expect(storage.uploadObject).toHaveBeenCalledTimes(7);
+    expect(storage.uploadObject).toHaveBeenCalledTimes(11);
     expect(saveBatch).toHaveBeenCalledTimes(1);
   });
 
@@ -134,7 +135,7 @@ describe('Chapter page upload', () => {
 
   it('stops queued uploads on R2 failure and cleans every attempted key only after active uploads settle', async () => {
     const { service, storage, pending, active, files, saveBatch, db } =
-      controlledUploads(7);
+      controlledUploads(11);
     const activeAtCleanup: number[] = [];
     storage.deleteObject.mockImplementation(() => {
       activeAtCleanup.push(active.size);
@@ -152,14 +153,14 @@ describe('Chapter page upload', () => {
       },
     );
     await flushUploads();
-    expect(storage.uploadObject).toHaveBeenCalledTimes(4);
+    expect(storage.uploadObject).toHaveBeenCalledTimes(8);
     pending[1].reject(failure);
     await flushUploads();
 
-    for (const index of [0, 3]) {
+    for (const index of [0, 3, 4, 5, 6, 7]) {
       expect(settled).toBe(false);
       expect(storage.deleteObject).not.toHaveBeenCalled();
-      expect(storage.uploadObject).toHaveBeenCalledTimes(4);
+      expect(storage.uploadObject).toHaveBeenCalledTimes(8);
       expect(saveBatch).not.toHaveBeenCalled();
       pending[index].resolve(`url-${index}`);
       await flushUploads();
@@ -167,17 +168,17 @@ describe('Chapter page upload', () => {
     expect([...active]).toEqual([2]);
     expect(settled).toBe(false);
     expect(storage.deleteObject).not.toHaveBeenCalled();
-    expect(storage.uploadObject).toHaveBeenCalledTimes(4);
+    expect(storage.uploadObject).toHaveBeenCalledTimes(8);
     pending[2].resolve('url-2');
     await rejected;
 
-    expect(storage.uploadObject).toHaveBeenCalledTimes(4);
+    expect(storage.uploadObject).toHaveBeenCalledTimes(8);
     expect(saveBatch).not.toHaveBeenCalled();
     expect(db.transaction).not.toHaveBeenCalled();
     expect(storage.deleteObject.mock.calls).toEqual(
       storage.uploadObject.mock.calls.map(([key]) => [key]),
     );
-    expect(activeAtCleanup).toEqual([0, 0, 0, 0]);
+    expect(activeAtCleanup).toEqual(Array(8).fill(0));
   });
 
   it('accepts filenames starting at 3 with gaps and saves their ascending reading order', async () => {
