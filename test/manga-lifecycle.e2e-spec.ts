@@ -31,6 +31,12 @@ describe.skipIf(!postgresTestsEnabled)(
     const ids: string[] = [];
     const png = Buffer.from('89504e470d0a1a0a00000000', 'hex');
     const base = () => `/api/v1/mangas/${manga.id}`;
+    const updatedAt = async () => {
+      const response = await request(app.getHttpServer())
+        .get(base())
+        .expect(200);
+      return new Date(response.body.data.updatedAt as string).toISOString();
+    };
     const create = (number = '1') =>
       request(app.getHttpServer())
         .post(`${base()}/chapters`)
@@ -66,6 +72,7 @@ describe.skipIf(!postgresTestsEnabled)(
         mangas.create({
           title: 'Lifecycle',
           slug: `qa-lifecycle-${randomUUID()}`,
+          updatedAt: new Date('2000-01-01T00:00:00.000Z'),
         }),
       );
       ids.push(manga.id);
@@ -110,6 +117,58 @@ describe.skipIf(!postgresTestsEnabled)(
       expect(
         pages.body.data.every((p: { url: string }) => p.url.startsWith('http')),
       ).toBe(true);
+      expect(Date.parse(await updatedAt())).toBeGreaterThan(
+        manga.updatedAt.getTime(),
+      );
+    });
+    it('records concurrent chapter publications on the parent manga', async () => {
+      await Promise.all([create('1').expect(201), create('2').expect(201)]);
+      expect(
+        await db.getRepository(Chapters).countBy({ mangaId: manga.id }),
+      ).toBe(2);
+      expect(Date.parse(await updatedAt())).toBeGreaterThan(
+        manga.updatedAt.getTime(),
+      );
+    });
+    it('refreshes the manga when a draft is published, but not when editing an already published chapter', async () => {
+      const created = await create().expect(201);
+      const path = `${base()}/chapters/${created.body.data.id}`;
+      await request(app.getHttpServer())
+        .patch(path)
+        .set('Authorization', authorization)
+        .send({ status: 'draft' })
+        .expect(200);
+      await db.getRepository(Mangas).update(manga.id, {
+        updatedAt: manga.updatedAt,
+      });
+      await request(app.getHttpServer())
+        .patch(path)
+        .set('Authorization', authorization)
+        .send({ status: 'published' })
+        .expect(200);
+      const publishedAt = await updatedAt();
+      expect(Date.parse(publishedAt)).toBeGreaterThan(
+        manga.updatedAt.getTime(),
+      );
+      await request(app.getHttpServer())
+        .patch(path)
+        .set('Authorization', authorization)
+        .send({ status: 'published', title: 'Corrected title' })
+        .expect(200);
+      expect(await updatedAt()).toBe(publishedAt);
+    });
+    it('does not refresh the manga when a draft without pages cannot be published', async () => {
+      const chapter = await db.getRepository(Chapters).save({
+        mangaId: manga.id,
+        number: '1',
+        status: 'draft',
+      });
+      await request(app.getHttpServer())
+        .patch(`${base()}/chapters/${chapter.id}`)
+        .set('Authorization', authorization)
+        .send({ status: 'published' })
+        .expect(400);
+      expect(await updatedAt()).toBe(manga.updatedAt.toISOString());
     });
     it('rejects missing images and draft creation without creating any chapter', async () => {
       await request(app.getHttpServer())
@@ -227,6 +286,7 @@ describe.skipIf(!postgresTestsEnabled)(
         await db.getRepository(Chapters).countBy({ mangaId: manga.id }),
       ).toBe(0);
       expect(removeObject).toHaveBeenCalledTimes(2);
+      expect(await updatedAt()).toBe(manga.updatedAt.toISOString());
     });
     it('rolls back the chapter and first page when PostgreSQL rejects the second page', async () => {
       const repository = app.get(ChapterRepo);
@@ -250,6 +310,7 @@ describe.skipIf(!postgresTestsEnabled)(
       );
       expect(pages).toHaveLength(0);
       expect(removeObject).not.toHaveBeenCalled();
+      expect(await updatedAt()).toBe(manga.updatedAt.toISOString());
     });
     it('deletes manga, all chapters/pages, and their R2 objects through the admin API', async () => {
       const first = await create('1').expect(201);
