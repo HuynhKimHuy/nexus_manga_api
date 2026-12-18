@@ -8,7 +8,13 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
+import {
+  listUsersQuerySchema,
+  type ListUsersQueryDto,
+} from '../dto/list-users-query.dto.js';
+import { ApiListUsersDocs } from '../docs/user.swagger.js';
 import { UserService } from '../services/user.service.js';
 import { UserProfileService } from '../services/user-profile.service.js';
 import { registerSchema, type RegisterDto } from '../dto/register.dto.js';
@@ -37,6 +43,13 @@ export class UserController {
   @ApiRegisterUserDocs()
   register(@Body({ schema: registerSchema }) dto: RegisterDto) {
     return this.users.register(dto);
+  }
+
+  @Get()
+  @Authorize('admin')
+  @ApiListUsersDocs()
+  list(@Query({ schema: listUsersQuerySchema }) query: ListUsersQueryDto) {
+    return this.users.list(query);
   }
 
   @Get(':id')
