@@ -61,3 +61,33 @@ There is no fixed image-count or archive-entry-count limit. Size limits remain:
 15 MiB per image, 100 MiB archive and total extracted images. Unsupported image formats are ignored; no supported
 images returns 400. All images are validated before R2 uploads. Import reuses batch
 transaction and cleanup logic, retaining objects if a database commit outcome is unknown.
+
+## Diagnose an upload that stops progressing
+
+The API logs multipart arrival as `upload.request.start`, before file parsing and
+controller execution. A pending request logs `upload.request.waiting` every 15
+seconds: `stage=receiving` means the incoming request has not been fully received;
+`stage=processing` means the request stream is complete but the response is pending.
+An interrupted request/response logs `upload.request.aborted` or
+`upload.response.closed`.
+
+Chapter upload stages log `upload.stage.start`, `upload.stage.done`,
+`upload.stage.failed` and a 15-second `upload.stage.waiting` heartbeat. Stages cover
+CBZ extraction, database checks, R2 uploads, and database saves. R2 heartbeat fields
+include completed/total images, successfully uploaded/total bytes, and active page
+numbers. An individual failed PUT logs `upload.page.failed` immediately, even while
+the worker pool is still waiting for sibling uploads to settle. These logs diagnose
+waiting; they do not add timeouts or retries. Request logs use requestId; stage logs
+use chapterId, mangaId or uploadId. No request bodies, credentials, or filenames are
+logged by these diagnostics.
+
+After deploying the updated image, follow logs on the API host while reproducing:
+
+```bash
+docker compose --env-file .env.production -f compose.prod.yaml logs -f --since=2m api
+```
+
+If no arrival log appears for a multipart upload, investigate the browser,
+frontend and reverse proxy before assuming R2 is responsible. This requires the
+updated API image and normal log/warn logging to be enabled. Backend stage logs do
+not measure the earlier browser-to-frontend upload.

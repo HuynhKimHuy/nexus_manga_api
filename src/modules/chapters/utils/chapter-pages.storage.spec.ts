@@ -1,8 +1,11 @@
+import { Logger } from '@nestjs/common';
 import { preparePages } from './chapter-pages.upload.js';
 import {
   PAGE_UPLOAD_CONCURRENCY,
   uploadPreparedPages,
 } from './chapter-pages.storage.js';
+
+afterEach(() => vi.restoreAllMocks());
 
 function deferred() {
   let resolve!: (value: string) => void;
@@ -86,6 +89,9 @@ it('stops scheduling on failure and waits for all active PUTs before allowing cl
   };
   const attempted: string[] = [];
   const failure = new Error('R2 unavailable');
+  const errorLog = vi
+    .spyOn(Logger.prototype, 'error')
+    .mockImplementation(() => {});
   let settled = false;
   const result = uploadPreparedPages(prepared, storage, attempted).catch(
     (error: unknown) => {
@@ -96,6 +102,9 @@ it('stops scheduling on failure and waits for all active PUTs before allowing cl
   pending[0].reject(failure);
   await vi.waitFor(() => expect(pending[0].promise).rejects.toBe(failure));
   expect(settled).toBe(false);
+  expect(errorLog).toHaveBeenCalledWith(
+    expect.stringMatching(/upload\.page\.failed .* pageNumber=1/),
+  );
   expect(storage.uploadObject).toHaveBeenCalledTimes(PAGE_UPLOAD_CONCURRENCY);
   pending[1].resolve('uploaded-after-failure');
   pending[2].reject(new Error('Another failure'));
