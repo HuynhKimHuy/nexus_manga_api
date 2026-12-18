@@ -17,8 +17,9 @@ function setup() {
     uploadObject: vi.fn().mockResolvedValue('https://images.example.com/page'),
     deleteObject: vi.fn(),
   };
+  const repo = new ChapterPagesRepo(db as unknown as DataSource);
   const service = new ChapterPagesService(
-    new ChapterPagesRepo(db as unknown as DataSource),
+    repo,
     storage as unknown as R2StorageService,
   );
   const file = {
@@ -26,10 +27,160 @@ function setup() {
     mimetype: 'image/jpeg',
     originalname: '1.jpg',
   } as Express.Multer.File;
-  return { manager, db, storage, service, file };
+  return { manager, db, storage, service, file, repo };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+// Drain promise continuations before checking that no further work started.
+const flushUploads = () =>
+  new Promise<void>((resolve) => setImmediate(resolve));
+
+function controlledUploads(count: number) {
+  const context = setup();
+  const pending = Array.from({ length: count }, () => deferred<string>());
+  const active = new Set<number>();
+  const completed: number[] = [];
+  const files = pending.map((_, index) => ({
+    ...context.file,
+    originalname: `${index + 1}.jpg`,
+    buffer: Buffer.from([255, 216, 255, index]),
+  }));
+  context.storage.uploadObject.mockImplementation(async (_key, buffer) => {
+    const index = buffer[3];
+    active.add(index);
+    try {
+      return await pending[index].promise;
+    } finally {
+      active.delete(index);
+      completed.push(index);
+    }
+  });
+  const saveBatch = vi.spyOn(context.repo, 'saveBatch');
+  return { ...context, pending, active, completed, files, saveBatch };
 }
 
 describe('Chapter page upload', () => {
+  it('runs exactly eight uploads and starts a queued image only when a slot is free', async () => {
+    const { service, storage, pending, active, files, saveBatch } =
+      controlledUploads(11);
+    const result = service.uploadBatch('manga', 'chapter', 1, files);
+    await flushUploads();
+    expect(storage.uploadObject).toHaveBeenCalledTimes(8);
+    expect([...active]).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(saveBatch).not.toHaveBeenCalled();
+
+    for (const index of [0, 1, 2]) {
+      pending[index].resolve(`url-${index}`);
+      await flushUploads();
+      expect(storage.uploadObject).toHaveBeenCalledTimes(9 + index);
+      expect(active.size).toBe(8);
+      expect(active.has(8 + index)).toBe(true);
+      expect(saveBatch).not.toHaveBeenCalled();
+    }
+    for (const index of [3, 4, 5, 6, 7, 8, 9, 10])
+      pending[index].resolve(`url-${index}`);
+    await result;
+    expect(active.size).toBe(0);
+    expect(storage.uploadObject).toHaveBeenCalledTimes(11);
+    expect(saveBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the last R2 upload and saves pages in reading order despite out-of-order completion', async () => {
+    const { service, storage, pending, completed, files, saveBatch } =
+      controlledUploads(6);
+    const result = service.uploadBatch(
+      'manga',
+      'chapter',
+      11,
+      [...files].reverse(),
+    );
+    await flushUploads();
+
+    for (const index of [3, 1, 4, 0, 5]) {
+      pending[index].resolve(`url-${index}`);
+      await flushUploads();
+      expect(saveBatch).not.toHaveBeenCalled();
+    }
+    expect(completed).toEqual([3, 1, 4, 0, 5]);
+    pending[2].resolve('url-2');
+    const response = await result;
+    expect(completed).toEqual([3, 1, 4, 0, 5, 2]);
+    expect(saveBatch).toHaveBeenCalledTimes(1);
+    const saved = saveBatch.mock.calls[0];
+    expect(saved.slice(0, 2)).toEqual(['manga', 'chapter']);
+    expect(saved[2]).toEqual(
+      files.map((file, index) => ({
+        id: expect.any(String),
+        pageNumber: 11 + index,
+        objectKey: storage.uploadObject.mock.calls[index][0],
+        contentType: 'image/jpeg',
+        sizeBytes: file.buffer.length,
+        url: `url-${index}`,
+      })),
+    );
+    expect(response.pages).toEqual(
+      saved[2].map(({ objectKey: _objectKey, ...page }) => page),
+    );
+    expect(storage.deleteObject).not.toHaveBeenCalled();
+  });
+
+  it('stops queued uploads on R2 failure and cleans every attempted key only after active uploads settle', async () => {
+    const { service, storage, pending, active, files, saveBatch, db } =
+      controlledUploads(11);
+    const activeAtCleanup: number[] = [];
+    storage.deleteObject.mockImplementation(() => {
+      activeAtCleanup.push(active.size);
+    });
+    const failure = new Error('R2 failure');
+    const result = service.uploadBatch('manga', 'chapter', 1, files);
+    const rejected = expect(result).rejects.toBe(failure);
+    let settled = false;
+    void result.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await flushUploads();
+    expect(storage.uploadObject).toHaveBeenCalledTimes(8);
+    pending[1].reject(failure);
+    await flushUploads();
+
+    for (const index of [0, 3, 4, 5, 6, 7]) {
+      expect(settled).toBe(false);
+      expect(storage.deleteObject).not.toHaveBeenCalled();
+      expect(storage.uploadObject).toHaveBeenCalledTimes(8);
+      expect(saveBatch).not.toHaveBeenCalled();
+      pending[index].resolve(`url-${index}`);
+      await flushUploads();
+    }
+    expect([...active]).toEqual([2]);
+    expect(settled).toBe(false);
+    expect(storage.deleteObject).not.toHaveBeenCalled();
+    expect(storage.uploadObject).toHaveBeenCalledTimes(8);
+    pending[2].resolve('url-2');
+    await rejected;
+
+    expect(storage.uploadObject).toHaveBeenCalledTimes(8);
+    expect(saveBatch).not.toHaveBeenCalled();
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(storage.deleteObject.mock.calls).toEqual(
+      storage.uploadObject.mock.calls.map(([key]) => [key]),
+    );
+    expect(activeAtCleanup).toEqual(Array(8).fill(0));
+  });
+
   it('accepts filenames starting at 3 with gaps and saves their ascending reading order', async () => {
     const { service, file, storage, manager } = setup();
     const files = [12, 5, 3, 20].map((number) => ({

@@ -1,8 +1,10 @@
+import { traceUploadStage } from '../../../common/diagnostics/upload-stage.js';
+import { uploadPreparedPages } from '../utils/chapter-pages.storage.js';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { R2StorageService } from '../../storage/r2-storage-service.js';
 import { MAX_PAGE_BYTES, preparePages } from '../utils/chapter-pages.upload.js';
-import type { PageImage, StoredPage } from '../types/chapter-page.type.js';
+import type { PageImage } from '../types/chapter-page.type.js';
 import { QueryFailedError } from 'typeorm';
 import { BusinessException } from '../../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../../common/filter/errors/error-code.js';
@@ -83,7 +85,11 @@ export class ChapterService {
         'New chapters are published immediately; send images with the chapter body.',
       );
     }
-    const manga = await this.mangaRepo.findById(dto.mangaId);
+    const manga = await traceUploadStage(
+      `mangaId=${dto.mangaId}`,
+      'db-check-manga',
+      () => this.mangaRepo.findById(dto.mangaId),
+    );
     if (!manga) {
       throw new BusinessException(ErrorCode.MANGA_NOT_FOUND, {
         resourceId: dto.mangaId,
@@ -100,33 +106,31 @@ export class ChapterService {
         'Each image must contain 1 byte to 15 MiB.',
       );
     const prepared = preparePages(chapterId, 1, files);
-    if (await this.chapterRepo.findByNumber(dto.mangaId, dto.number))
+    if (
+      await traceUploadStage(`chapterId=${chapterId}`, 'db-check-chapter', () =>
+        this.chapterRepo.findByNumber(dto.mangaId, dto.number),
+      )
+    )
       throw new BusinessException(ErrorCode.CHAPTER_NUMBER_ALREADY_EXISTS);
     const attempted: string[] = [];
-    const uploaded: StoredPage[] = [];
     let saving = false;
     try {
-      for (const page of prepared) {
-        attempted.push(page.objectKey);
-        const url = await this.storage.uploadObject(
-          page.objectKey,
-          page.file.buffer,
-          page.contentType,
-        );
-        uploaded.push({
-          id: randomUUID(),
-          pageNumber: page.pageNumber,
-          objectKey: page.objectKey,
-          contentType: page.contentType,
-          sizeBytes: page.file.buffer.length,
-          url,
-        });
-      }
+      const uploaded = await uploadPreparedPages(
+        prepared,
+        this.storage,
+        attempted,
+        `chapterId=${chapterId}`,
+      );
       saving = true;
-      return await this.chapterRepo.createWithPages(
-        { ...dto, status: 'published' },
-        chapterId,
-        uploaded,
+      return await traceUploadStage(
+        `chapterId=${chapterId}`,
+        'db-save-chapter',
+        () =>
+          this.chapterRepo.createWithPages(
+            { ...dto, status: 'published' },
+            chapterId,
+            uploaded,
+          ),
       );
     } catch (error) {
       // Before any DB write, these unique keys cannot be referenced. A failed COMMIT

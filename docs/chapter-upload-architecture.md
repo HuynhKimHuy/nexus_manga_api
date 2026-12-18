@@ -40,7 +40,7 @@ Thư mục gốc chỉ giữ `chapters.module.ts`. Controller nhận HTTP reques
 2. POST /mangas/:mangaId/chapters/:chapterId/pages nhận tối đa 100 file images, 15 MiB/ảnh và tổng 100 MiB, và startPage (mặc định 1).
 3. Chuẩn bị toàn bộ ảnh: kiểm tra, sắp 1.jpg → 2.jpg → 10.jpg và đánh số từ startPage.
 4. Kiểm tra chapter thuộc manga, còn draft, khoảng số trang chưa được dùng.
-5. Upload R2 ngoài transaction. Giữ objectKey của từng ảnh để cleanup nếu có lỗi.
+5. Upload R2 ngoài transaction, tối đa 8 ảnh đồng thời cho mỗi request, giữ thứ tự trang khi lưu. Giữ objectKey của từng ảnh để cleanup nếu có lỗi.
 6. Mở transaction, khóa chapter, kiểm tra lại trạng thái và trùng trang, lưu toàn bộ batch rồi commit.
 7. GET /pages xem thứ tự và URL; upload thêm với startPage tiếp theo nếu cần.
 8. PATCH chapter với status=published. Chỉ cho phép khi có ít nhất một trang và tất cả trang ready, liên tục từ 1.
@@ -69,8 +69,10 @@ transaction và cleanup khi lỗi được bắt. Không cần migration mới c
 - Nếu cần xác nhận đủ tổng số ảnh, thêm số trang dự kiến; hiện trang 1–3 vẫn publish được dù người đăng định gửi 50 trang.
 - Nếu cần phục hồi sau crash, thêm quy trình đối soát/dọn object mồ côi; không gộp vào refactor này.
 
-Refactor này tối ưu khả năng đọc và bảo trì, không thay đổi cách upload tuần tự hay
-tuyên bố tăng tốc độ. Kiểm tra chữ ký ảnh hiện không thay thế việc giải mã ảnh hoàn chỉnh.
+Upload R2 dùng tối đa 8 worker mỗi request để giảm thời gian chờ mạng cộng dồn.
+Khi một upload lỗi, ngừng lấy ảnh mới và chờ tất cả upload đang chạy kết thúc trước
+khi cleanup; không ghi DB nếu có ảnh lỗi. Luồng này không xử lý ảnh bằng GPU.
+Kiểm tra chữ ký ảnh hiện không thay thế việc giải mã ảnh hoàn chỉnh.
 
 ## Import CBZ
 

@@ -1,10 +1,11 @@
+import { traceUploadStage } from '../../../common/diagnostics/upload-stage.js';
+import { uploadPreparedPages } from '../utils/chapter-pages.storage.js';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
 import { R2StorageService } from '../../storage/r2-storage-service.js';
 import { ChapterPagesRepo } from '../repositories/chapter-pages.repo.js';
 import { preparePages } from '../utils/chapter-pages.upload.js';
 import type { PageResponse } from '../dto/page-response.dto.js';
-import type { StoredPage, PageImage } from '../types/chapter-page.type.js';
+import type { PageImage } from '../types/chapter-page.type.js';
 import { readCbz } from '../utils/chapter-pages.cbz.js';
 
 @Injectable()
@@ -36,49 +37,45 @@ export class ChapterPagesService {
     files: PageImage[] = [],
   ): Promise<{ pages: PageResponse[] }> {
     const prepared = preparePages(chapterId, startPage, files);
-    await this.pagesRepo.assertAvailable(
-      mangaId,
-      chapterId,
-      startPage,
-      startPage + files.length - 1,
+    await traceUploadStage(`chapterId=${chapterId}`, 'db-check-pages', () =>
+      this.pagesRepo.assertAvailable(
+        mangaId,
+        chapterId,
+        startPage,
+        startPage + files.length - 1,
+      ),
     );
 
     const attemptedKeys: string[] = [];
-    const uploaded: StoredPage[] = [];
     let saving = false;
     try {
       // R2 calls stay outside the database transaction.
-      for (const page of prepared) {
-        attemptedKeys.push(page.objectKey);
-        const url = await this.storage.uploadObject(
-          page.objectKey,
-          page.file.buffer,
-          page.contentType,
-        );
-        uploaded.push({
-          id: randomUUID(),
-          pageNumber: page.pageNumber,
-          objectKey: page.objectKey,
-          contentType: page.contentType,
-          sizeBytes: page.file.buffer.length,
-          url,
-        });
-      }
+      const uploaded = await uploadPreparedPages(
+        prepared,
+        this.storage,
+        attemptedKeys,
+        `chapterId=${chapterId}`,
+      );
       saving = true;
-      await this.pagesRepo.saveBatch(mangaId, chapterId, uploaded);
+      await traceUploadStage(`chapterId=${chapterId}`, 'db-save-pages', () =>
+        this.pagesRepo.saveBatch(mangaId, chapterId, uploaded),
+      );
+      return {
+        pages: uploaded.map(({ objectKey: _objectKey, ...page }) => page),
+      };
     } catch (error) {
       // A lost COMMIT response does not prove rollback. Keep objects once the
       // database write starts so a committed page never loses its image.
-      if (!saving) await this.cleanup(attemptedKeys);
+      if (!saving)
+        await traceUploadStage(`chapterId=${chapterId}`, 'r2-cleanup', () =>
+          this.cleanup(attemptedKeys),
+        );
       else
         this.logger.error(
           `Page save failed; retained R2 objects: ${attemptedKeys.join(', ')}`,
         );
       throw error;
     }
-    return {
-      pages: uploaded.map(({ objectKey: _objectKey, ...page }) => page),
-    };
   }
 
   async list(
@@ -100,7 +97,11 @@ export class ChapterPagesService {
     startPage: number,
     archive?: Express.Multer.File,
   ) {
-    const images = await readCbz(archive);
+    const images = await traceUploadStage(
+      `chapterId=${chapterId}`,
+      'cbz-extract',
+      () => readCbz(archive),
+    );
     return this.uploadBatch(mangaId, chapterId, startPage, images);
   }
 

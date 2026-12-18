@@ -33,7 +33,8 @@ export class ChapterRepo {
     return this.chapterRepo.manager.transaction(async (manager) => {
       const manga = await manager.findOne(Mangas, {
         where: { id: dto.mangaId },
-        lock: { mode: 'pessimistic_read' },
+        // Serialize publications before taking chapter locks, as manga deletion does.
+        lock: { mode: 'pessimistic_write' },
       });
       if (!manga)
         throw new BusinessException(ErrorCode.MANGA_NOT_FOUND, {
@@ -56,6 +57,9 @@ export class ChapterRepo {
           ],
         );
       }
+      await manager.update(Mangas, dto.mangaId, {
+        updatedAt: () => 'clock_timestamp()',
+      });
       return chapter;
     });
   }
@@ -101,11 +105,18 @@ export class ChapterRepo {
   async updateById(id: string, dto: UpdateChapterDto): Promise<UpdateResult> {
     if (dto.status === 'published') {
       return this.chapterRepo.manager.transaction(async (manager) => {
-        const chapter = await manager.findOne(Chapters, {
-          where: { id },
+        const existing = await manager.findOne(Chapters, { where: { id } });
+        if (!existing) return { affected: 0, raw: [], generatedMaps: [] };
+        // Match the manga -> chapter lock order used by creation and deletion.
+        await manager.findOne(Mangas, {
+          where: { id: existing.mangaId },
           lock: { mode: 'pessimistic_write' },
         });
-        if (!chapter) return manager.update(Chapters, id, dto);
+        const chapter = await manager.findOne(Chapters, {
+          where: { id, mangaId: existing.mangaId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!chapter) return { affected: 0, raw: [], generatedMaps: [] };
         const pages: { page_number: number; upload_status: string }[] =
           await manager.query(
             'SELECT page_number, upload_status FROM tbl_chapter_pages WHERE chapter_id = $1 ORDER BY page_number ASC',
@@ -122,7 +133,13 @@ export class ChapterRepo {
             'Publish requires ready pages numbered consecutively from 1.',
           );
         }
-        return manager.update(Chapters, id, dto);
+        const result = await manager.update(Chapters, id, dto);
+        if (chapter.status !== 'published') {
+          await manager.update(Mangas, dto.mangaId ?? chapter.mangaId, {
+            updatedAt: () => 'clock_timestamp()',
+          });
+        }
+        return result;
       });
     }
     return this.chapterRepo.update(id, dto);

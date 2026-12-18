@@ -1,3 +1,4 @@
+import { traceUploadStage } from '../../../common/diagnostics/upload-stage.js';
 import {
   Authorize,
   AUTHORIZATION_POLICY,
@@ -149,7 +150,11 @@ export class ChapterController {
     @Body({ schema: createChapterBodySchema }) dto: CreateChapterBodyDto,
     @UploadedFile() archive?: Express.Multer.File,
   ) {
-    const images = await readCbz(archive);
+    const images = await traceUploadStage(
+      `mangaId=${mangaId}`,
+      'cbz-extract',
+      () => readCbz(archive),
+    );
     return this.chapterService.createChapter({ ...dto, mangaId }, images);
   }
 

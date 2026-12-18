@@ -28,7 +28,7 @@ the API cannot know whether you intended to upload additional pages.
 
 R2 uses the same configuration as manga covers. Files go through the API;
 do not set multipart Content-Type manually in Postman. All files are validated before
-uploading. R2 uploads happen outside the database transaction. Before saving, the API
+uploading. R2 uploads happen outside the database transaction, with at most eight concurrent image uploads per request. Page order is preserved regardless of upload completion order. On an upload failure, no new images are scheduled and all in-flight uploads settle before cleanup begins. Before saving, the API
 locks the chapter and rechecks draft status and page conflicts. All page records are
 saved in one transaction. R2 failures before the database write trigger best-effort cleanup. Once saving starts, failures retain the uploaded objects and log their keys because a lost COMMIT response may hide a successful commit. Reconcile retained keys with database references before deleting them. Manga/chapter deletion removes page records transactionally before cleaning storage.
 Page replacement/deletion and direct .zip/.cbr uploads are not included.
@@ -61,3 +61,33 @@ There is no fixed image-count or archive-entry-count limit. Size limits remain:
 15 MiB per image, 100 MiB archive and total extracted images. Unsupported image formats are ignored; no supported
 images returns 400. All images are validated before R2 uploads. Import reuses batch
 transaction and cleanup logic, retaining objects if a database commit outcome is unknown.
+
+## Diagnose an upload that stops progressing
+
+The API logs multipart arrival as `upload.request.start`, before file parsing and
+controller execution. A pending request logs `upload.request.waiting` every 15
+seconds: `stage=receiving` means the incoming request has not been fully received;
+`stage=processing` means the request stream is complete but the response is pending.
+An interrupted request/response logs `upload.request.aborted` or
+`upload.response.closed`.
+
+Chapter upload stages log `upload.stage.start`, `upload.stage.done`,
+`upload.stage.failed` and a 15-second `upload.stage.waiting` heartbeat. Stages cover
+CBZ extraction, database checks, R2 uploads, and database saves. R2 heartbeat fields
+include completed/total images, successfully uploaded/total bytes, and active page
+numbers. An individual failed PUT logs `upload.page.failed` immediately, even while
+the worker pool is still waiting for sibling uploads to settle. These logs diagnose
+waiting; they do not add timeouts or retries. Request logs use requestId; stage logs
+use chapterId, mangaId or uploadId. No request bodies, credentials, or filenames are
+logged by these diagnostics.
+
+After deploying the updated image, follow logs on the API host while reproducing:
+
+```bash
+docker compose --env-file .env.production -f compose.prod.yaml logs -f --since=2m api
+```
+
+If no arrival log appears for a multipart upload, investigate the browser,
+frontend and reverse proxy before assuming R2 is responsible. This requires the
+updated API image and normal log/warn logging to be enabled. Backend stage logs do
+not measure the earlier browser-to-frontend upload.
