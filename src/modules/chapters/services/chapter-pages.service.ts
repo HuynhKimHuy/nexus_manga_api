@@ -1,3 +1,4 @@
+import { traceUploadStage } from '../../../common/diagnostics/upload-stage.js';
 import { uploadPreparedPages } from '../utils/chapter-pages.storage.js';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { R2StorageService } from '../../storage/r2-storage-service.js';
@@ -36,11 +37,13 @@ export class ChapterPagesService {
     files: PageImage[] = [],
   ): Promise<{ pages: PageResponse[] }> {
     const prepared = preparePages(chapterId, startPage, files);
-    await this.pagesRepo.assertAvailable(
-      mangaId,
-      chapterId,
-      startPage,
-      startPage + files.length - 1,
+    await traceUploadStage(`chapterId=${chapterId}`, 'db-check-pages', () =>
+      this.pagesRepo.assertAvailable(
+        mangaId,
+        chapterId,
+        startPage,
+        startPage + files.length - 1,
+      ),
     );
 
     const attemptedKeys: string[] = [];
@@ -51,16 +54,22 @@ export class ChapterPagesService {
         prepared,
         this.storage,
         attemptedKeys,
+        `chapterId=${chapterId}`,
       );
       saving = true;
-      await this.pagesRepo.saveBatch(mangaId, chapterId, uploaded);
+      await traceUploadStage(`chapterId=${chapterId}`, 'db-save-pages', () =>
+        this.pagesRepo.saveBatch(mangaId, chapterId, uploaded),
+      );
       return {
         pages: uploaded.map(({ objectKey: _objectKey, ...page }) => page),
       };
     } catch (error) {
       // A lost COMMIT response does not prove rollback. Keep objects once the
       // database write starts so a committed page never loses its image.
-      if (!saving) await this.cleanup(attemptedKeys);
+      if (!saving)
+        await traceUploadStage(`chapterId=${chapterId}`, 'r2-cleanup', () =>
+          this.cleanup(attemptedKeys),
+        );
       else
         this.logger.error(
           `Page save failed; retained R2 objects: ${attemptedKeys.join(', ')}`,
@@ -88,7 +97,11 @@ export class ChapterPagesService {
     startPage: number,
     archive?: Express.Multer.File,
   ) {
-    const images = await readCbz(archive);
+    const images = await traceUploadStage(
+      `chapterId=${chapterId}`,
+      'cbz-extract',
+      () => readCbz(archive),
+    );
     return this.uploadBatch(mangaId, chapterId, startPage, images);
   }
 

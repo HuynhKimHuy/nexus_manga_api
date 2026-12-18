@@ -1,3 +1,4 @@
+import { traceUploadStage } from '../../../common/diagnostics/upload-stage.js';
 import { uploadPreparedPages } from '../utils/chapter-pages.storage.js';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -84,7 +85,11 @@ export class ChapterService {
         'New chapters are published immediately; send images with the chapter body.',
       );
     }
-    const manga = await this.mangaRepo.findById(dto.mangaId);
+    const manga = await traceUploadStage(
+      `mangaId=${dto.mangaId}`,
+      'db-check-manga',
+      () => this.mangaRepo.findById(dto.mangaId),
+    );
     if (!manga) {
       throw new BusinessException(ErrorCode.MANGA_NOT_FOUND, {
         resourceId: dto.mangaId,
@@ -101,7 +106,11 @@ export class ChapterService {
         'Each image must contain 1 byte to 15 MiB.',
       );
     const prepared = preparePages(chapterId, 1, files);
-    if (await this.chapterRepo.findByNumber(dto.mangaId, dto.number))
+    if (
+      await traceUploadStage(`chapterId=${chapterId}`, 'db-check-chapter', () =>
+        this.chapterRepo.findByNumber(dto.mangaId, dto.number),
+      )
+    )
       throw new BusinessException(ErrorCode.CHAPTER_NUMBER_ALREADY_EXISTS);
     const attempted: string[] = [];
     let saving = false;
@@ -110,12 +119,18 @@ export class ChapterService {
         prepared,
         this.storage,
         attempted,
+        `chapterId=${chapterId}`,
       );
       saving = true;
-      return await this.chapterRepo.createWithPages(
-        { ...dto, status: 'published' },
-        chapterId,
-        uploaded,
+      return await traceUploadStage(
+        `chapterId=${chapterId}`,
+        'db-save-chapter',
+        () =>
+          this.chapterRepo.createWithPages(
+            { ...dto, status: 'published' },
+            chapterId,
+            uploaded,
+          ),
       );
     } catch (error) {
       // Before any DB write, these unique keys cannot be referenced. A failed COMMIT
