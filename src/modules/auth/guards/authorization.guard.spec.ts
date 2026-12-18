@@ -38,6 +38,7 @@ describe('Authorization policies over HTTP', () => {
   const chapterPath = `/api/v1/mangas/${mangaId}/chapters`;
   const pagesPath = `${chapterPath}/${chapterId}/pages`;
   const protectedRoutes = [
+    ['get', '/api/v1/users'],
     ['post', '/api/v1/genres'],
     ['patch', `/api/v1/genres/${mangaId}`],
     ['delete', `/api/v1/genres/${mangaId}`],
@@ -60,6 +61,12 @@ describe('Authorization policies over HTTP', () => {
     new ConfigService(),
   );
   const users = {
+    list: vi
+      .fn()
+      .mockResolvedValue({
+        data: [user],
+        meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+      }),
     findById: vi.fn<UserService['findById']>(),
     register: vi.fn().mockResolvedValue(user),
   };
@@ -145,6 +152,26 @@ describe('Authorization policies over HTTP', () => {
       expect(pages.upload).not.toHaveBeenCalled();
     },
   );
+  it('allows active admins to list registrations and blocks banned admins', async () => {
+    users.findById.mockResolvedValue({ ...user, role: UserRole.ADMIN });
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/users')
+      .set('Authorization', authorization)
+      .expect(200);
+    expect(response.body.data).toEqual([user]);
+    expect(users.list).toHaveBeenCalledTimes(1);
+    users.findById.mockResolvedValue({
+      ...user,
+      role: UserRole.ADMIN,
+      status: UserStatus.BANNED,
+    });
+    await request(app.getHttpServer())
+      .get('/api/v1/users')
+      .set('Authorization', authorization)
+      .expect(403);
+    expect(users.list).toHaveBeenCalledTimes(1);
+  });
+
   it('allows admins to create manga, delete chapters and upload pages', async () => {
     users.findById.mockResolvedValue({ ...user, role: UserRole.ADMIN });
     await request(app.getHttpServer())

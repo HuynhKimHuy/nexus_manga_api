@@ -17,6 +17,7 @@ const credentials = {
   password: '  PasswordABC123  ',
 };
 const users = {
+  list: vi.fn<UserRepo['list']>(),
   create: vi.fn<UserRepo['create']>(),
   findById: vi.fn<UserRepo['findById']>(),
   findByEmail: vi.fn<UserRepo['findByEmail']>(),
@@ -51,6 +52,25 @@ beforeEach(() => {
 });
 
 describe('UserService', () => {
+  it('returns pagination metadata and safe account fields without requiring a profile', async () => {
+    users.list.mockResolvedValueOnce([[user], 21]);
+    const result = await service.list({ page: 2, limit: 20 });
+    expect(result.meta).toEqual({
+      page: 2,
+      limit: 20,
+      total: 21,
+      totalPages: 2,
+    });
+    expect(result.data).toEqual([toUserResponse(user)]);
+    expect(result.data[0]).not.toHaveProperty('passwordHash');
+    expect(result.data[0]).not.toHaveProperty('googleSub');
+    users.list.mockResolvedValueOnce([[], 0]);
+    expect(await service.list({ page: 1, limit: 20 })).toEqual({
+      data: [],
+      meta: { page: 1, limit: 20, total: 0, totalPages: 0 },
+    });
+  });
+
   it('registers only the account, hashing the original password and returning UserResponse', async () => {
     const result = await service.register(credentials);
     expect(users.findByEmail).toHaveBeenCalledWith(user.email);

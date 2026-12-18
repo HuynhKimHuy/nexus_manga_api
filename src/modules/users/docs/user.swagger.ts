@@ -1,3 +1,4 @@
+import { apiPaginatedResponseSchema } from '../../../common/response/api-response.js';
 import { apiSuccessResponseSchema } from '../../../common/response/api-response.js';
 import { applyDecorators } from '@nestjs/common';
 import {
@@ -27,6 +28,17 @@ export function ApiRegisterUserDocs() {
     ApiConflictResponse({
       description: 'USER_EMAIL_ALREADY_EXISTS',
       standardSchema: apiErrorResponseSchema,
+    }),
+  );
+}
+
+export function ApiListUsersDocs() {
+  return applyDecorators(
+    ApiOperation({
+      summary: 'List registered accounts, newest first (admin only)',
+    }),
+    ApiOkResponse({
+      standardSchema: apiPaginatedResponseSchema(userResponseSchema.array()),
     }),
   );
 }
