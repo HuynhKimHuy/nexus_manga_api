@@ -1,9 +1,14 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import type { JwtPayload } from '../types/jwt-payload.type.js';
-
+import {
+  accessTokenClaimsSchema,
+  type AccessTokenClaimsDto,
+} from '../dto/access-token-claims.dto.js';
+import {
+  refreshTokenClaimsSchema,
+  type RefreshTokenClaimsDto,
+} from '../dto/refresh-token-claims.dto.js';
 @Injectable()
 export class TokenService {
   constructor(
@@ -15,18 +20,32 @@ export class TokenService {
     return this.config.getOrThrow<number>('JWT_ACCESS_EXPIRES_IN');
   }
 
-  signAccessToken(userId: string, sessionId: string): Promise<string> {
-    return this.jwtService.signAsync({ sub: userId, sid: sessionId });
+  signAccessToken(userId: string): Promise<string> {
+    const payload = {
+      sub: userId,
+      tokenUse: 'access',
+    };
+    return this.jwtService.signAsync(payload);
   }
 
-  verifyAccessToken(token: string): Promise<JwtPayload> {
-    return this.jwtService.verifyAsync<JwtPayload>(token);
-  }
-  generateRefreshToken(): string {
-    return randomBytes(32).toString('base64url');
+  async verifyAccessToken(token: string): Promise<AccessTokenClaimsDto> {
+    const payload = await this.jwtService.verifyAsync(token);
+    return accessTokenClaimsSchema.parse(payload);
   }
 
-  hashRefreshToken(token: string): string {
-    return createHash('sha256').update(token).digest('hex');
+  signRefreshToken(userId: string): Promise<string> {
+    const payload = {
+      sub: userId,
+      tokenUse: 'refresh',
+    };
+
+    return this.jwtService.signAsync(payload, {
+      expiresIn: this.config.getOrThrow<number>('JWT_REFRESH_EXPIRES_IN'),
+    });
+  }
+
+  async verifyRefreshToken(token: string): Promise<RefreshTokenClaimsDto> {
+    const payload = await this.jwtService.verifyAsync(token);
+    return refreshTokenClaimsSchema.parse(payload);
   }
 }

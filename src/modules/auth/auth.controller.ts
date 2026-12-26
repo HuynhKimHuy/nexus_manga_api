@@ -6,7 +6,6 @@ import {
   Post,
   Req,
   Res,
-  UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { BusinessException } from '../../common/exceptions/business.exception.js';
@@ -15,7 +14,6 @@ import {
   REFRESH_COOKIE_NAME,
   getRefreshCookieOptions,
 } from './constants/refresh-cookie.constant.js';
-import { CurrentUser } from './decorators/current-user.decorator.js';
 import {
   ApiAuthControllerDocs,
   ApiLoginDocs,
@@ -23,7 +21,6 @@ import {
   ApiRevokeRefreshTokenDocs,
   ApiRefreshDocs,
 } from './docs/auth.swagger.js';
-import type { AccessTokenClaimsDto } from './dto/access-token-claims.dto.js';
 import type { AccessTokenResponse } from './dto/access-token-response.dto.js';
 import { loginSchema, type LoginDto } from './dto/login.dto.js';
 import type { LoginResponse } from './dto/login-response.dto.js';
@@ -33,7 +30,6 @@ import {
   refreshTokenCookieSchema,
   type CookieAuthBodyDto,
 } from './dto/refresh.dto.js';
-import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { LimitAuthAttempts } from './guards/auth-attempt.guard.js';
 import { AuthService } from './service/auth.service.js';
 
@@ -89,14 +85,11 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(JwtAuthGuard)
   @ApiLogoutDocs()
   async logout(
-    @CurrentUser() user: AccessTokenClaimsDto,
     @Res({ passthrough: true }) res: Response,
     @Body({ schema: logoutSchema }) _body: LogoutDto,
   ): Promise<void> {
-    await this.authService.logout(user.sub);
     res.clearCookie(REFRESH_COOKIE_NAME, getRefreshCookieOptions());
   }
 
@@ -104,12 +97,9 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiRevokeRefreshTokenDocs()
   async revokeRefreshToken(
-    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
     @Body({ schema: cookieAuthBodySchema }) _body: CookieAuthBodyDto,
   ): Promise<void> {
-    const token = this.readRefreshToken(req);
-    if (token) await this.authService.revokeByRefreshToken(token);
     res.clearCookie(REFRESH_COOKIE_NAME, getRefreshCookieOptions());
   }
 

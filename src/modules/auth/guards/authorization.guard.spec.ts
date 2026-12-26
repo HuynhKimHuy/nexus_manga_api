@@ -1,12 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { vi } from 'vitest';
+import { makeTestJwt } from '../../../../test/fixtures/jwt.js';
 import { makeUser, makeUserProfile } from '../../../../test/fixtures/user.js';
 import { setupApp } from '../../../config/app.config.js';
 import { GobalExeptionfilter } from '../../../common/filter/gobal.exeption.js';
@@ -25,9 +25,7 @@ import { ChapterController } from '../../chapters/controllers/chapters.controlle
 import { ChapterPagesController } from '../../chapters/controllers/chapter-pages.controller.js';
 import { ChapterService } from '../../chapters/services/chapter.service.js';
 import { ChapterPagesService } from '../../chapters/services/chapter-pages.service.js';
-import { SessionRepo } from '../repositories/session.repo.js';
 import { TokenService } from '../service/token.service.js';
-import { UserSession } from '../entities/user-session.entity.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { AuthorizationGuard } from './authorization.guard.js';
 
@@ -53,24 +51,15 @@ describe('Authorization policies over HTTP', () => {
     ['post', `${pagesPath}/import`],
     ['post', `${pagesPath}/1`],
   ] as const;
-  const tokens = new TokenService(
-    new JwtService({
-      secret: 'authorization-test-secret',
-      signOptions: { expiresIn: 900 },
-    }),
-    new ConfigService(),
-  );
+  const tokens = new TokenService(makeTestJwt(), new ConfigService());
   const users = {
-    list: vi
-      .fn()
-      .mockResolvedValue({
-        data: [user],
-        meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
-      }),
+    list: vi.fn().mockResolvedValue({
+      data: [user],
+      meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+    }),
     findById: vi.fn<UserService['findById']>(),
     register: vi.fn().mockResolvedValue(user),
   };
-  const sessions = { findById: vi.fn<SessionRepo['findById']>() };
   const profiles = {
     updateByUserId: vi.fn().mockResolvedValue(makeUserProfile()),
   };
@@ -105,7 +94,6 @@ describe('Authorization policies over HTTP', () => {
         JwtAuthGuard,
         { provide: APP_GUARD, useClass: AuthorizationGuard },
         { provide: TokenService, useValue: tokens },
-        { provide: SessionRepo, useValue: sessions },
         { provide: UserService, useValue: users },
         { provide: UserProfileService, useValue: profiles },
         { provide: MangaService, useValue: mangas },
@@ -117,20 +105,12 @@ describe('Authorization policies over HTTP', () => {
     setupApp(app);
     app.useGlobalFilters(new GobalExeptionfilter());
     await app.init();
-    authorization = `Bearer ${await tokens.signAccessToken(user.id, chapterId)}`;
+    authorization = `Bearer ${await tokens.signAccessToken(user.id)}`;
   });
   afterAll(async () => app.close());
   beforeEach(() => {
     vi.clearAllMocks();
     users.findById.mockResolvedValue({ ...user });
-    sessions.findById.mockResolvedValue(
-      Object.assign(new UserSession(), {
-        id: chapterId,
-        userId: user.id,
-        revokedAt: null,
-        expiresAt: new Date(Date.now() + 3600000),
-      }),
-    );
   });
 
   it.each(protectedRoutes)('rejects anonymous %s %s', async (method, path) => {
@@ -293,11 +273,10 @@ describe('Authorization policies over HTTP', () => {
       .set('Authorization', authorization)
       .expect(403);
   });
-  it('rejects revoked sessions before reading permissions', async () => {
-    sessions.findById.mockResolvedValue(null);
+  it('rejects invalid access tokens before reading permissions', async () => {
     await request(app.getHttpServer())
       .post('/api/v1/mangas')
-      .set('Authorization', authorization)
+      .set('Authorization', 'Bearer invalid-token')
       .expect(401);
     expect(users.findById).not.toHaveBeenCalled();
   });
@@ -327,7 +306,6 @@ describe('Authorization policies over HTTP', () => {
     await request(app.getHttpServer())
       .get('/api/v1/mangas/featured')
       .expect(200);
-    expect(sessions.findById).not.toHaveBeenCalled();
   });
   it('documents authentication and errors for each protected operation', () => {
     const doc = SwaggerModule.createDocument(

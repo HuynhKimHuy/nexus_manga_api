@@ -1,6 +1,4 @@
-import { SessionRepo } from './repositories/session.repo.js';
-import { RefreshTokenRepo } from './repositories/refresh-token.repo.js';
-import { RefreshToken } from './entities/refresh-token.entity.js';
+import { DataSource } from 'typeorm';
 import { BusinessException } from '../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../common/filter/errors/error-code.js';
 import { toUserResponse } from '../users/mappers/user-response.mapper.js';
@@ -11,7 +9,6 @@ import { UserStatus } from '../users/enums/user.enum.js';
 import { UserService } from '../users/services/user.service.js';
 import { PasswordHashService } from '../users/services/password-hash.service.js';
 import { AuthService } from './service/auth.service.js';
-import { SessionService } from './service/session.service.js';
 import { TokenService } from './service/token.service.js';
 
 describe('AuthService', () => {
@@ -20,55 +17,50 @@ describe('AuthService', () => {
     findByEmailWithPassword: vi.fn<UserService['findByEmailWithPassword']>(),
   };
   const passwords = { verify: vi.fn<PasswordHashService['verify']>() };
-  const refreshTokens = { findByHash: vi.fn<RefreshTokenRepo['findByHash']>() };
   const tokens = {
-    hashRefreshToken: vi.fn<TokenService['hashRefreshToken']>(),
     signAccessToken: vi.fn<TokenService['signAccessToken']>(),
+    signRefreshToken: vi.fn<TokenService['signRefreshToken']>(),
+    verifyRefreshToken: vi.fn<TokenService['verifyRefreshToken']>(),
     getAccessTokenExpiresIn: vi.fn<TokenService['getAccessTokenExpiresIn']>(),
   };
-  const sessionRepo = {
-    revokeById: vi.fn<SessionRepo['revokeById']>(),
-    revokeByUserId: vi.fn<SessionRepo['revokeByUserId']>(),
+  const database = {
+    query: vi.fn(),
+    transaction: vi.fn(),
+    getRepository: vi.fn(),
   };
-  const sessions = {
-    createSession: vi.fn<SessionService['createSession']>(),
-    rotateRefreshToken: vi.fn<SessionService['rotateRefreshToken']>(),
-  };
-  const sessionId = '550e8400-e29b-41d4-a716-446655440001';
   const expiresAt = new Date('2030-01-01T00:00:00Z');
   const dto = { email: 'user@example.com', password: ' Password123 ' };
   let service: AuthService;
+
+  afterEach(() => {
+    for (const call of Object.values(database))
+      expect(call).not.toHaveBeenCalled();
+  });
 
   beforeEach(async () => {
     vi.resetAllMocks();
     const module = await Test.createTestingModule({
       providers: [
         AuthService,
+        { provide: DataSource, useValue: database },
         { provide: UserService, useValue: users },
         { provide: PasswordHashService, useValue: passwords },
         { provide: TokenService, useValue: tokens },
-        { provide: SessionService, useValue: sessions },
-        { provide: RefreshTokenRepo, useValue: refreshTokens },
-        { provide: SessionRepo, useValue: sessionRepo },
       ],
     }).compile();
     service = module.get(AuthService);
     users.findByEmailWithPassword.mockResolvedValue(makeUser());
     users.findById.mockResolvedValue(toUserResponse(makeUser()));
-    sessions.rotateRefreshToken.mockResolvedValue({
-      userId: makeUser().id,
-      sessionId,
-      refreshToken: 'rotated-refresh-token',
-      expiresAt,
-    });
     passwords.verify.mockResolvedValue(true);
     tokens.signAccessToken.mockResolvedValue('signed-access-token');
-    tokens.getAccessTokenExpiresIn.mockReturnValue(900);
-    sessions.createSession.mockResolvedValue({
-      sessionId,
-      refreshToken: 'raw-refresh-token',
-      expiresAt,
+    tokens.signRefreshToken.mockResolvedValue('raw-refresh-token');
+    tokens.verifyRefreshToken.mockResolvedValue({
+      sub: makeUser().id,
+      tokenUse: 'refresh',
+      iat: expiresAt.getTime() / 1000 - 3600,
+      exp: expiresAt.getTime() / 1000,
     });
+    tokens.getAccessTokenExpiresIn.mockReturnValue(900);
   });
 
   it('returns a signed token, its lifetime, and the public user after login', async () => {
@@ -78,26 +70,51 @@ describe('AuthService', () => {
         accessToken: 'signed-access-token',
         tokenType: 'Bearer',
         expiresIn: 900,
-        user: await service.validateCredentials(dto),
+        user: toUserResponse(makeUser()),
       },
       refreshToken: 'raw-refresh-token',
       expiresAt,
     });
-    expect(sessions.createSession).toHaveBeenCalledWith(
+    expect(users.findByEmailWithPassword).toHaveBeenCalledExactlyOnceWith(
+      dto.email,
+    );
+    expect(passwords.verify).toHaveBeenCalledExactlyOnceWith(
+      dto.password,
+      'encoded-hash',
+    );
+    expect(tokens.signAccessToken).toHaveBeenCalledExactlyOnceWith(
       result.response.user.id,
     );
-    expect(tokens.signAccessToken).toHaveBeenCalledWith(
+    expect(tokens.signRefreshToken).toHaveBeenCalledExactlyOnceWith(
       result.response.user.id,
-      sessionId,
+    );
+    expect(tokens.verifyRefreshToken).toHaveBeenCalledExactlyOnceWith(
+      'raw-refresh-token',
     );
     expect(result.response.user).not.toHaveProperty('passwordHash');
   });
 
-  it('does not sign an access token if session creation fails', async () => {
-    const error = new Error('Cannot create session');
-    sessions.createSession.mockRejectedValueOnce(error);
+  it('does not issue a refresh token if access token signing fails', async () => {
+    const error = new Error('Cannot sign access token');
+    tokens.signAccessToken.mockRejectedValueOnce(error);
     await expect(service.login(dto)).rejects.toBe(error);
-    expect(tokens.signAccessToken).not.toHaveBeenCalled();
+    expect(tokens.signRefreshToken).not.toHaveBeenCalled();
+    expect(tokens.verifyRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it('does not verify a refresh token if signing it fails', async () => {
+    const error = new Error('Cannot sign refresh token');
+    tokens.signRefreshToken.mockRejectedValueOnce(error);
+
+    await expect(service.login(dto)).rejects.toBe(error);
+    expect(tokens.verifyRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it('does not return a login response if refresh token verification fails', async () => {
+    const error = new Error('Cannot verify refresh token');
+    tokens.verifyRefreshToken.mockRejectedValueOnce(error);
+
+    await expect(service.login(dto)).rejects.toBe(error);
   });
 
   it.each([UserStatus.ACTIVE, UserStatus.BANNED])(
@@ -109,7 +126,7 @@ describe('AuthService', () => {
         code: status === UserStatus.BANNED ? 'FORBIDDEN' : 'UNAUTHORIZED',
       });
       expect(tokens.signAccessToken).not.toHaveBeenCalled();
-      expect(sessions.createSession).not.toHaveBeenCalled();
+      expect(tokens.signRefreshToken).not.toHaveBeenCalled();
     },
   );
 
@@ -158,33 +175,50 @@ describe('AuthService', () => {
   });
 
   describe('refresh', () => {
-    it('returns rotated tokens and signs the access token for the same session', async () => {
+    it('issues a access token and preserves refresh token expiry', async () => {
       await expect(service.refresh('old-refresh-token')).resolves.toEqual({
         response: {
           accessToken: 'signed-access-token',
           tokenType: 'Bearer',
           expiresIn: 900,
         },
-        refreshToken: 'rotated-refresh-token',
+        refreshToken: 'old-refresh-token',
         expiresAt,
       });
-      expect(sessions.rotateRefreshToken).toHaveBeenCalledWith(
+      expect(tokens.verifyRefreshToken).toHaveBeenCalledExactlyOnceWith(
         'old-refresh-token',
       );
       expect(users.findById).toHaveBeenCalledWith(makeUser().id);
-      expect(tokens.signAccessToken).toHaveBeenCalledWith(
+      expect(tokens.signAccessToken).toHaveBeenCalledExactlyOnceWith(
         makeUser().id,
-        sessionId,
       );
-      expect(sessions.createSession).not.toHaveBeenCalled();
+      expect(tokens.signRefreshToken).not.toHaveBeenCalled();
     });
 
-    it('does not sign or look up users if rotation rejects the token', async () => {
-      const error = new BusinessException(ErrorCode.UNAUTHORIZED);
-      sessions.rotateRefreshToken.mockRejectedValueOnce(error);
-      await expect(service.refresh('used-token')).rejects.toBe(error);
-      expect(users.findById).not.toHaveBeenCalled();
-      expect(tokens.signAccessToken).not.toHaveBeenCalled();
+    it.each([
+      new BusinessException(ErrorCode.UNAUTHORIZED),
+      new Error('invalid signature'),
+      new Error('jwt expired'),
+      new Error('invalid refresh claims'),
+    ])(
+      'maps refresh verification failures to unauthorized: %s',
+      async (error) => {
+        tokens.verifyRefreshToken.mockRejectedValueOnce(error);
+        await expect(service.refresh('invalid-token')).rejects.toMatchObject({
+          code: ErrorCode.UNAUTHORIZED,
+          status: 401,
+        });
+        expect(users.findById).not.toHaveBeenCalled();
+        expect(tokens.signAccessToken).not.toHaveBeenCalled();
+      },
+    );
+
+    it('propagates signing failures after valid refresh verification', async () => {
+      const error = new Error('Signing unavailable');
+      tokens.signAccessToken.mockRejectedValueOnce(error);
+
+      await expect(service.refresh('valid-token')).rejects.toBe(error);
+      expect(users.findById).toHaveBeenCalledExactlyOnceWith(makeUser().id);
     });
 
     it('rejects a banned user without signing an access token', async () => {
@@ -212,79 +246,6 @@ describe('AuthService', () => {
       users.findById.mockRejectedValueOnce(error);
       await expect(service.refresh('old-token')).rejects.toBe(error);
       expect(tokens.signAccessToken).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('logout', () => {
-    it('revokes sessions for the requested user without issuing new tokens', async () => {
-      const userId = makeUser().id;
-      await expect(service.logout(userId)).resolves.toBeUndefined();
-      expect(sessionRepo.revokeByUserId).toHaveBeenCalledExactlyOnceWith(
-        userId,
-      );
-      expect(tokens.signAccessToken).not.toHaveBeenCalled();
-      expect(sessions.createSession).not.toHaveBeenCalled();
-    });
-
-    it('propagates revocation failures instead of reporting a successful logout', async () => {
-      const error = new Error('Revocation failed');
-      sessionRepo.revokeByUserId.mockRejectedValueOnce(error);
-      await expect(service.logout(makeUser().id)).rejects.toBe(error);
-    });
-  });
-
-  describe('revokeByRefreshToken', () => {
-    beforeEach(() => tokens.hashRefreshToken.mockReturnValue('hashed-token'));
-
-    it('does nothing for an unknown token', async () => {
-      refreshTokens.findByHash.mockResolvedValue(null);
-      await expect(
-        service.revokeByRefreshToken('unknown-token'),
-      ).resolves.toBeUndefined();
-      expect(tokens.hashRefreshToken).toHaveBeenCalledWith('unknown-token');
-      expect(refreshTokens.findByHash).toHaveBeenCalledWith('hashed-token');
-      expect(sessionRepo.revokeById).not.toHaveBeenCalled();
-    });
-
-    it.each([null, new Date('2029-01-01T00:00:00Z')])(
-      'revokes the owning session even if the token was previously used: %s',
-      async (usedAt) => {
-        refreshTokens.findByHash.mockResolvedValue(
-          Object.assign(new RefreshToken(), {
-            sessionId,
-            usedAt,
-            expiresAt: new Date('2029-01-01T00:00:00Z'),
-          }),
-        );
-        await expect(
-          service.revokeByRefreshToken('raw-token'),
-        ).resolves.toBeUndefined();
-        expect(tokens.hashRefreshToken).toHaveBeenCalledWith('raw-token');
-        expect(refreshTokens.findByHash).toHaveBeenCalledWith('hashed-token');
-        expect(sessionRepo.revokeById).toHaveBeenCalledExactlyOnceWith(
-          sessionId,
-        );
-      },
-    );
-
-    it('propagates lookup failures without revoking a session', async () => {
-      const error = new Error('Lookup failed');
-      refreshTokens.findByHash.mockRejectedValue(error);
-      await expect(service.revokeByRefreshToken('raw-token')).rejects.toBe(
-        error,
-      );
-      expect(sessionRepo.revokeById).not.toHaveBeenCalled();
-    });
-
-    it('waits for revocation and propagates persistence failures', async () => {
-      const error = new Error('Revocation failed');
-      refreshTokens.findByHash.mockResolvedValue(
-        Object.assign(new RefreshToken(), { sessionId }),
-      );
-      sessionRepo.revokeById.mockRejectedValue(error);
-      await expect(service.revokeByRefreshToken('raw-token')).rejects.toBe(
-        error,
-      );
     });
   });
 });
