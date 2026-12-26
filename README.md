@@ -72,7 +72,7 @@ Use the standalone `compose.prod.yaml` file from the backend directory:
 
 ```bash
 cp .env.production.example .env.production
-# Fill in POSTGRES_PASSWORD and all R2 settings in .env.production.
+# Fill in POSTGRES_PASSWORD, both JWT RSA keys (Base64), and all R2 settings.
 docker compose --env-file .env.production -f compose.prod.yaml config --quiet
 docker compose --env-file .env.production -f compose.prod.yaml up -d --build --wait
 ```
@@ -195,7 +195,7 @@ This project uses NestJS 12's Standard Schema support with Zod:
   and database constraints. They do not parse the same HTTP payload again.
   Non-HTTP callers must validate untrusted input at their own entry point.
 - `modules/<module>/types/*.type.ts` contains internal contracts such as
-  `LoginResult`, `CreateSessionResult`, `JwtPayload`, and file storage records.
+  `LoginResult`, `RefreshResult`, and file storage records.
   These types are compile-time contracts and do not need a Zod schema merely
   because they are TypeScript types.
 - `modules/<module>/mappers/*.mapper.ts` explicitly maps entities to public
@@ -248,23 +248,26 @@ rewritten as dates.
 
 Authentication uses an HttpOnly refresh-token cookie:
 
-| Route                                    | Input                                   | JSON `data`                                   |
-| ---------------------------------------- | --------------------------------------- | --------------------------------------------- |
-| `POST /api/v1/auth/login`                | `{ email, password }`                   | `{ accessToken, tokenType, expiresIn, user }` |
-| `POST /api/v1/auth/refresh`              | Refresh-token cookie; no body (or `{}`) | `{ accessToken, tokenType, expiresIn }`       |
-| `POST /api/v1/auth/logout`               | Bearer access token; no body (or `{}`)  | `null`                                        |
-| `POST /api/v1/auth/revoke-refresh-token` | Refresh-token cookie; no body (or `{}`) | `null`                                        |
+| Route                                    | Input                                      | JSON `data`                                   |
+| ---------------------------------------- | ------------------------------------------ | --------------------------------------------- |
+| `POST /api/v1/auth/login`                | `{ email, password }`                      | `{ accessToken, tokenType, expiresIn, user }` |
+| `POST /api/v1/auth/refresh`              | Refresh-token cookie; no body (or `{}`)    | `{ accessToken, tokenType, expiresIn }`       |
+| `POST /api/v1/auth/logout`               | No credentials required; no body (or `{}`) | `null`                                        |
+| `POST /api/v1/auth/revoke-refresh-token` | No credentials required; no body (or `{}`) | `null`                                        |
 
-Login sets `refreshToken`; refresh replaces it after rotation. The cookie is
-`HttpOnly`, `SameSite=Lax`, scoped to `/api/v1/auth`, and expires with its session.
+Login issues RS256 access and refresh JWTs with separate `tokenUse` claims.
+The refresh JWT is stored in an `HttpOnly`, `SameSite=Lax` cookie scoped to
+`/api/v1/auth`. Refresh issues a new access token and keeps the same refresh
+JWT and its original expiry.
 `Secure` is enabled when `NODE_ENV=production`, so production requests require
 HTTPS. Local development accepts HTTP. Refresh tokens are never returned in JSON
 or accepted in the request body. Clients read access tokens from
 `body.data.accessToken` and login user data from `body.data.user`.
 
-Logout derives the user ID from the verified JWT and revokes all of that user's
-sessions, then clears the cookie. The guard checks JWT validity and the active
-session; client-supplied user/session IDs are rejected.
+Logout and `revoke-refresh-token` clear the browser cookie and return 200 even
+when credentials are missing or expired. They accept no account identifiers.
+Copies of issued JWTs remain valid until their original expiry. The access guard
+verifies the signature, expiry, token type and claims without a session lookup.
 
 All manga/chapter creation, updates, chapter deletion, cover uploads, page uploads,
 and CBZ imports require a Bearer access token and an active `ADMIN` account.
@@ -280,22 +283,24 @@ The global `AuthorizationGuard` enforces `@Authorize('admin')` and
 must declare the appropriate policy. The decorator also documents Bearer
 authentication and 401/403 responses in Swagger.
 
-To revoke just the session in the cookie, use `revoke-refresh-token`; missing or
-unknown cookies succeed without changes. Cookie deletion uses the same path and
-attributes as creation. Storage failures return an error and preserve the cookie.
+Cookie deletion uses the same path, HttpOnly, SameSite and Secure attributes as
+creation and performs no database queries. The `revoke-refresh-token` endpoint
+is retained for existing clients and has the same cookie cleanup behavior as logout.
 
-Refresh returns 401 for missing, invalid, expired, revoked or reused tokens and
+Refresh returns 401 for missing, invalid, expired or wrong-type tokens and
 403 for a banned account, clearing the rejected cookie. Transient server errors
-preserve it. Session expiry stays fixed across rotations.
+preserve it. Reusing a valid refresh JWT does not invalidate it or extend its expiry.
+Historical session-table migrations remain unchanged; the authentication flow
+no longer registers session entities, repositories or services.
 
 Postman stores `Set-Cookie` automatically: log in, then call refresh or revoke on
-the same host without a JSON token. For logout, select Bearer Token authorization
-with the access token. Browser clients should use `credentials: 'include'` (or
+the same host without a JSON token. Logout does not require a Bearer token.
+Browser clients should use `credentials: 'include'` (or
 Axios `withCredentials: true`); frontend and API must use a deployment compatible
 with the cookie's `SameSite=Lax` policy. Cross-origin browser access also requires
 an explicitly allowed CORS origin with credentials on the API or a same-origin proxy.
-Swagger on `/docs` uses the browser cookie established by login; **Authorize**
-accepts the Bearer token for logout.
+Swagger on `/docs` uses the browser cookie established by login. **Authorize**
+accepts the access token for protected resource endpoints.
 
 Paginated clients still read `body.data` and `body.meta`. HTTP 204, 304, HEAD,
 and streamed files retain their standard HTTP body behavior. Swagger documents

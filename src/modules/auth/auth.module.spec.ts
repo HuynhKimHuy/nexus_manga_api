@@ -2,16 +2,17 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
-import { UserSession } from './entities/user-session.entity.js';
-import { RefreshToken } from './entities/refresh-token.entity.js';
 import { envSchema } from '../../config/env.schema.js';
 import { UsersModule } from '../users/users.module.js';
 import { UserService } from '../users/services/user.service.js';
 import { AuthModule } from './auth.module.js';
 import { AuthService } from './service/auth.service.js';
 import { TokenService } from './service/token.service.js';
-import { SessionService } from './service/session.service.js';
+import {
+  testJwtKeys,
+  otherTestJwtKeys,
+  makeTestJwt,
+} from '../../../test/fixtures/jwt.js';
 
 @Module({
   providers: [{ provide: UserService, useValue: {} }],
@@ -20,26 +21,26 @@ import { SessionService } from './service/session.service.js';
 class TestUsersModule {}
 
 describe('AuthModule JWT configuration', () => {
-  it('signs and verifies tokens using the configured secret and lifetime in seconds', async () => {
+  const { privateKey, publicKey } = testJwtKeys;
+  const otherKeys = otherTestJwtKeys;
+
+  it('signs and verifies RS256 tokens using Base64-encoded keys and lifetime in seconds', async () => {
     const config = envSchema
       .pick({
-        JWT_ACCESS_SECRET: true,
+        JWT_ACCESS_PRIVATE_KEY_BASE64: true,
+        JWT_ACCESS_PUBLIC_KEY_BASE64: true,
         JWT_ACCESS_EXPIRES_IN: true,
       })
       .parse({
-        JWT_ACCESS_SECRET: 'test-secret-with-at-least-32-characters',
+        JWT_ACCESS_PRIVATE_KEY_BASE64:
+          Buffer.from(privateKey).toString('base64'),
+        JWT_ACCESS_PUBLIC_KEY_BASE64: Buffer.from(publicKey).toString('base64'),
         JWT_ACCESS_EXPIRES_IN: '900',
       });
     const module = await Test.createTestingModule({ imports: [AuthModule] })
       .overrideModule(UsersModule)
       .useModule(TestUsersModule)
       .overrideProvider(AuthService)
-      .useValue({})
-      .overrideProvider(SessionService)
-      .useValue({})
-      .overrideProvider(getRepositoryToken(UserSession))
-      .useValue({})
-      .overrideProvider(getRepositoryToken(RefreshToken))
       .useValue({})
       .overrideProvider(ConfigService)
       .useValue(new ConfigService(config))
@@ -49,24 +50,33 @@ describe('AuthModule JWT configuration', () => {
       const jwt = module.get(JwtService);
       const tokens = module.get(TokenService);
       const sub = '550e8400-e29b-41d4-a716-446655440000';
-      const sid = '550e8400-e29b-41d4-a716-446655440001';
-      const token = await tokens.signAccessToken(sub, sid);
+      const token = await tokens.signAccessToken(sub);
       const payload = await tokens.verifyAccessToken(token);
+      expect(jwt.decode(token, { complete: true }).header.alg).toBe('RS256');
       expect(payload.sub).toBe(sub);
-      expect(payload.sid).toBe(sid);
+      expect(payload.tokenUse).toBe('access');
+      expect(payload).not.toHaveProperty('sid');
       expect(payload.exp - payload.iat).toBe(900);
       expect(tokens.getAccessTokenExpiresIn()).toBe(payload.exp - payload.iat);
       await expect(
-        new JwtService({ secret: config.JWT_ACCESS_SECRET }).verifyAsync(token),
+        new JwtService({ publicKey }).verifyAsync(token, {
+          algorithms: ['RS256'],
+        }),
       ).resolves.toEqual(payload);
       await expect(
-        new JwtService({ secret: 'different-secret' }).verifyAsync(token),
+        new JwtService({ publicKey: otherKeys.publicKey }).verifyAsync(token, {
+          algorithms: ['RS256'],
+        }),
       ).rejects.toThrow();
-      const forgedToken = await new JwtService({
-        secret: 'different-secret',
-      }).signAsync({ sub });
-      await expect(tokens.verifyAccessToken(forgedToken)).rejects.toThrow();
-      const expiredToken = await jwt.signAsync({ sub }, { expiresIn: -1 });
+      const otherToken = await makeTestJwt(otherKeys).signAsync({
+        sub,
+        tokenUse: 'access',
+      });
+      await expect(tokens.verifyAccessToken(otherToken)).rejects.toThrow();
+      const expiredToken = await jwt.signAsync(
+        { sub, tokenUse: 'access' },
+        { expiresIn: -1 },
+      );
       await expect(tokens.verifyAccessToken(expiredToken)).rejects.toThrow();
     } finally {
       await module.close();

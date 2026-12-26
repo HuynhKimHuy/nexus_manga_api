@@ -1,4 +1,4 @@
-import { JwtService } from '@nestjs/jwt';
+import { DataSource } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -7,10 +7,14 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { vi } from 'vitest';
 import { makeUser } from '../../../test/fixtures/user.js';
+import { makeTestJwt, otherTestJwtKeys } from '../../../test/fixtures/jwt.js';
+import type { UserService } from '../users/services/user.service.js';
+import type { PasswordHashService } from '../users/services/password-hash.service.js';
 import { BusinessException } from '../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../common/filter/errors/error-code.js';
 import { GobalExeptionfilter } from '../../common/filter/gobal.exeption.js';
 import { setupApp } from '../../config/app.config.js';
+import { UserStatus } from '../users/enums/user.enum.js';
 import { toUserResponse } from '../users/mappers/user-response.mapper.js';
 import {
   REFRESH_COOKIE_NAME,
@@ -18,9 +22,7 @@ import {
 } from './constants/refresh-cookie.constant.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './service/auth.service.js';
-import { SessionRepo } from './repositories/session.repo.js';
 import { TokenService } from './service/token.service.js';
-import { UserSession } from './entities/user-session.entity.js';
 import { loginResponseSchema } from './dto/login-response.dto.js';
 import { accessTokenResponseSchema } from './dto/access-token-response.dto.js';
 import type { LoginResult } from './types/login.type.js';
@@ -55,17 +57,31 @@ describe('AuthController HTTP cookies', () => {
   const auth = {
     login: vi.fn<AuthService['login']>(),
     refresh: vi.fn<AuthService['refresh']>(),
-    logout: vi.fn<AuthService['logout']>(),
-    revokeByRefreshToken: vi.fn<AuthService['revokeByRefreshToken']>(),
   };
-  const jwt = new JwtService({
-    secret: 'test-access-secret',
-    signOptions: { expiresIn: 900 },
-  });
-  const tokens = new TokenService(jwt, new ConfigService());
-  const sessions = { findById: vi.fn<SessionRepo['findById']>() };
+  const jwt = makeTestJwt();
+  const tokens = new TokenService(
+    jwt,
+    new ConfigService({
+      JWT_ACCESS_EXPIRES_IN: 900,
+      JWT_REFRESH_EXPIRES_IN: 3600,
+    }),
+  );
+  const database = {
+    query: vi.fn(),
+    transaction: vi.fn(),
+    getRepository: vi.fn(),
+  };
+  const users = {
+    findById: vi.fn<UserService['findById']>(),
+    findByEmailWithPassword: vi.fn<UserService['findByEmailWithPassword']>(),
+  };
+  const passwords = { verify: vi.fn<PasswordHashService['verify']>() };
+  const service = new AuthService(
+    users as unknown as UserService,
+    passwords as unknown as PasswordHashService,
+    tokens,
+  );
   const userId = makeUser().id;
-  const sessionId = '550e8400-e29b-41d4-a716-446655440001';
   const password = ' Password123 ';
   const response: LoginResult = {
     response: {
@@ -74,7 +90,7 @@ describe('AuthController HTTP cookies', () => {
       expiresIn: 900,
       user: toUserResponse(makeUser()),
     },
-    refreshToken: 'raw-refresh-token',
+    refreshToken: '',
     expiresAt: new Date('2030-01-01T00:00:00Z'),
   };
   const refreshed: RefreshResult = {
@@ -83,7 +99,7 @@ describe('AuthController HTTP cookies', () => {
       tokenType: 'Bearer',
       expiresIn: 900,
     },
-    refreshToken: 'rotated-refresh-token',
+    refreshToken: response.refreshToken,
     expiresAt: response.expiresAt,
   };
   let app: INestApplication<App>;
@@ -93,32 +109,38 @@ describe('AuthController HTTP cookies', () => {
       controllers: [AuthController],
       providers: [
         { provide: AuthService, useValue: auth },
+        { provide: DataSource, useValue: database },
         { provide: TokenService, useValue: tokens },
-        { provide: SessionRepo, useValue: sessions },
       ],
     }).compile();
     app = module.createNestApplication({ logger: false });
     setupApp(app);
     app.useGlobalFilters(new GobalExeptionfilter());
     await app.init();
+    response.response.accessToken = await tokens.signAccessToken(userId);
+    response.refreshToken = await tokens.signRefreshToken(userId);
+    const claims = await tokens.verifyRefreshToken(response.refreshToken);
+    response.expiresAt = new Date(claims.exp * 1000);
+    refreshed.response.accessToken = response.response.accessToken;
+    refreshed.refreshToken = response.refreshToken;
+    refreshed.expiresAt = response.expiresAt;
   });
 
   beforeEach(() => {
     vi.resetAllMocks();
     auth.login.mockResolvedValue(response);
     auth.refresh.mockResolvedValue(refreshed);
-    sessions.findById.mockResolvedValue(
-      Object.assign(new UserSession(), {
-        id: sessionId,
-        userId,
-        revokedAt: null,
-        expiresAt: new Date(Date.now() + 3600000),
-      }),
-    );
+    users.findById.mockResolvedValue(toUserResponse(makeUser()));
+    users.findByEmailWithPassword.mockResolvedValue(makeUser());
+    passwords.verify.mockResolvedValue(true);
   });
 
   afterAll(async () => app.close());
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    for (const call of Object.values(database))
+      expect(call).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
 
   it('validates login, sets the refresh cookie and returns only the public login response', async () => {
     const result = await request(app.getHttpServer())
@@ -134,7 +156,7 @@ describe('AuthController HTTP cookies', () => {
       data: response.response,
     });
     expect(loginResponseSchema.safeParse(result.body.data).success).toBe(true);
-    expect(JSON.stringify(result.body)).not.toContain('raw-refresh-token');
+    expect(JSON.stringify(result.body)).not.toContain(response.refreshToken);
     expect(result.body.data).not.toHaveProperty('refreshToken');
     expect(result.body.data).not.toHaveProperty('expiresAt');
     expect(result.body.data.user).not.toHaveProperty('passwordHash');
@@ -163,7 +185,7 @@ describe('AuthController HTTP cookies', () => {
     expectClearedCookie(revoked.headers['set-cookie']);
   });
 
-  it('lets a browser-style cookie jar carry rotations and remove the cookie on revocation', async () => {
+  it('preserves the refresh cookie until the browser clears it on revoke', async () => {
     vi.stubEnv('NODE_ENV', 'test');
     const client = request.agent(app.getHttpServer());
     await client
@@ -171,11 +193,8 @@ describe('AuthController HTTP cookies', () => {
       .send({ email: 'user@example.com', password })
       .expect(200);
     await client.post('/api/v1/auth/refresh').expect(200);
-    expect(auth.refresh).toHaveBeenCalledWith('raw-refresh-token');
+    expect(auth.refresh).toHaveBeenCalledWith(response.refreshToken);
     await client.post('/api/v1/auth/revoke-refresh-token').expect(200);
-    expect(auth.revokeByRefreshToken).toHaveBeenCalledWith(
-      'rotated-refresh-token',
-    );
     auth.refresh.mockClear();
     await client.post('/api/v1/auth/refresh').expect(401);
     expect(auth.refresh).not.toHaveBeenCalled();
@@ -213,17 +232,24 @@ describe('AuthController HTTP cookies', () => {
     },
   );
 
-  it('rotates the token from the cookie and returns only an access token response', async () => {
+  it('preserves the refresh token and expiry and returns only an access token response', async () => {
+    auth.refresh.mockImplementation((token) => service.refresh(token));
     const result = await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
-      .set('Cookie', `${REFRESH_COOKIE_NAME}=old-refresh-token`)
+      .set('Cookie', `${REFRESH_COOKIE_NAME}=${response.refreshToken}`)
       .expect(200);
-    expect(auth.refresh).toHaveBeenCalledWith('old-refresh-token');
-    expect(result.body.data).toEqual(refreshed.response);
+    expect(auth.refresh).toHaveBeenCalledWith(response.refreshToken);
+    expect(result.body.data).toMatchObject({
+      tokenType: 'Bearer',
+      expiresIn: 900,
+    });
+    await expect(
+      tokens.verifyAccessToken(result.body.data.accessToken),
+    ).resolves.toMatchObject({ sub: userId, tokenUse: 'access' });
     expect(accessTokenResponseSchema.safeParse(result.body.data).success).toBe(
       true,
     );
-    expect(JSON.stringify(result.body)).not.toContain('rotated-refresh-token');
+    expect(JSON.stringify(result.body)).not.toContain(response.refreshToken);
     expectCookie(
       result.headers['set-cookie'],
       refreshed.refreshToken,
@@ -231,7 +257,8 @@ describe('AuthController HTTP cookies', () => {
     );
   });
 
-  it('uses the replacement cookie for the next refresh', async () => {
+  it('keeps the same refresh token and expiry across repeated refreshes', async () => {
+    auth.refresh.mockImplementation((token) => service.refresh(token));
     const server = app.getHttpServer();
     const login = await request(server)
       .post('/api/v1/auth/login')
@@ -244,15 +271,25 @@ describe('AuthController HTTP cookies', () => {
       .post('/api/v1/auth/refresh')
       .set('Cookie', firstCookie)
       .expect(200);
+    expectCookie(
+      first.headers['set-cookie'],
+      response.refreshToken,
+      response.expiresAt,
+    );
     const nextCookie = (
       first.headers['set-cookie'] as unknown as string[]
     )[0].split(';')[0];
-    await request(server)
+    const second = await request(server)
       .post('/api/v1/auth/refresh')
       .set('Cookie', nextCookie)
       .expect(200);
-    expect(auth.refresh).toHaveBeenNthCalledWith(1, 'raw-refresh-token');
-    expect(auth.refresh).toHaveBeenNthCalledWith(2, 'rotated-refresh-token');
+    expectCookie(
+      second.headers['set-cookie'],
+      response.refreshToken,
+      response.expiresAt,
+    );
+    expect(auth.refresh).toHaveBeenNthCalledWith(1, response.refreshToken);
+    expect(auth.refresh).toHaveBeenNthCalledWith(2, response.refreshToken);
   });
 
   it.each([
@@ -274,12 +311,11 @@ describe('AuthController HTTP cookies', () => {
     async (path) => {
       const result = await request(app.getHttpServer())
         .post(path)
-        .set('Cookie', 'refreshToken=cookie-token')
+        .set('Cookie', 'refreshToken=cookie-token.payload.signature')
         .send({ refreshToken: 'body-token' })
         .expect(400);
       expect(result.body.error.code).toBe('VALIDATION_FAILED');
       expect(auth.refresh).not.toHaveBeenCalled();
-      expect(auth.revokeByRefreshToken).not.toHaveBeenCalled();
     },
   );
 
@@ -292,7 +328,7 @@ describe('AuthController HTTP cookies', () => {
       auth.refresh.mockRejectedValueOnce(new BusinessException(code));
       const result = await request(app.getHttpServer())
         .post('/api/v1/auth/refresh')
-        .set('Cookie', 'refreshToken=old-token')
+        .set('Cookie', 'refreshToken=old-token.payload.signature')
         .expect(status);
       expect(result.body).toMatchObject({
         success: false,
@@ -307,171 +343,198 @@ describe('AuthController HTTP cookies', () => {
     auth.refresh.mockRejectedValueOnce(new Error('Database unavailable'));
     const result = await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
-      .set('Cookie', 'refreshToken=old-token')
+      .set('Cookie', 'refreshToken=old-token.payload.signature')
       .expect(500);
     expect(result.headers['set-cookie']).toBeUndefined();
   });
-  describe('logout', () => {
-    it('uses the verified token identity, checks the session and returns a null payload', async () => {
-      const accessToken = await tokens.signAccessToken(userId, sessionId);
-      const result = await request(app.getHttpServer())
-        .post('/api/v1/auth/logout')
-        .set('Authorization', `Bearer ${accessToken}`)
-        .expect(200);
-      expect(sessions.findById).toHaveBeenCalledWith(sessionId);
-      expect(auth.logout).toHaveBeenCalledExactlyOnceWith(userId);
-      expect(result.body).toMatchObject({
-        success: true,
-        statusCode: 200,
-        data: null,
-        error: null,
-      });
-      expectClearedCookie(result.headers['set-cookie']);
-    });
-
-    it.each([
-      undefined,
-      'Basic credentials',
-      'Bearer',
-      'Bearer invalid-token',
-      'Bearer token extra',
-    ])('rejects missing or invalid credentials: %s', async (authorization) => {
-      const operation = request(app.getHttpServer()).post(
-        '/api/v1/auth/logout',
+  describe.each(['logout', 'revoke-refresh-token'] as const)(
+    '%s cookie cleanup',
+    (endpoint) => {
+      it.each(['missing', 'valid', 'expired', 'wrong-signature', 'malformed'])(
+        'returns 200 and clears the cookie with %s access credentials',
+        async (state) => {
+          const operation = request(app.getHttpServer())
+            .post(`/api/v1/auth/${endpoint}`)
+            .set('Cookie', `${REFRESH_COOKIE_NAME}=${response.refreshToken}`);
+          if (state !== 'missing') {
+            const signer =
+              state === 'wrong-signature' ? makeTestJwt(otherTestJwtKeys) : jwt;
+            const accessToken =
+              state === 'malformed'
+                ? 'invalid-jwt'
+                : await signer.signAsync(
+                    { sub: userId, tokenUse: 'access' },
+                    { expiresIn: state === 'expired' ? -1 : 900 },
+                  );
+            operation.set('Authorization', `Bearer ${accessToken}`);
+          }
+          const result = await operation.expect(200);
+          expect(result.body).toMatchObject({
+            success: true,
+            statusCode: 200,
+            data: null,
+            error: null,
+          });
+          expectClearedCookie(result.headers['set-cookie']);
+          expect(auth.login).not.toHaveBeenCalled();
+          expect(auth.refresh).not.toHaveBeenCalled();
+          expect(users.findById).not.toHaveBeenCalled();
+        },
       );
-      if (authorization) operation.set('Authorization', authorization);
-      const result = await operation.expect(401);
-      expect(result.body.error.code).toBe('UNAUTHORIZED');
-      expect(auth.logout).not.toHaveBeenCalled();
-      expect(sessions.findById).not.toHaveBeenCalled();
-    });
 
-    it.each([
-      'expired',
-      'wrong-secret',
-      'missing-session-claim',
-      'invalid-session-id',
-    ])('rejects an %s JWT before querying sessions', async (state) => {
-      const signer =
-        state === 'wrong-secret'
-          ? new JwtService({ secret: 'different-secret' })
-          : jwt;
-      const claims =
-        state === 'missing-session-claim'
-          ? { sub: userId }
-          : {
-              sub: userId,
-              sid: state === 'invalid-session-id' ? 'invalid' : sessionId,
-            };
-      const token = await signer.signAsync(claims, {
-        expiresIn: state === 'expired' ? -1 : 900,
-      });
-      await request(app.getHttpServer())
-        .post('/api/v1/auth/logout')
-        .set('Authorization', `Bearer ${token}`)
-        .expect(401);
-      expect(auth.logout).not.toHaveBeenCalled();
-      expect(sessions.findById).not.toHaveBeenCalled();
-    });
+      it.each([undefined, '', 'invalid-token', 'invalid%20token'])(
+        'clears absent or malformed refresh cookies without verification: %s',
+        async (cookie) => {
+          const accessToken = await tokens.signAccessToken(userId);
+          const operation = request(app.getHttpServer())
+            .post(`/api/v1/auth/${endpoint}`)
+            .set('Authorization', `Bearer ${accessToken}`);
+          if (cookie !== undefined)
+            operation.set('Cookie', `${REFRESH_COOKIE_NAME}=${cookie}`);
+          const result = await operation.expect(200);
+          expectClearedCookie(result.headers['set-cookie']);
+        },
+      );
 
-    it.each(['missing', 'revoked', 'expired', 'different-user'])(
-      'rejects a %s session',
-      async (state) => {
-        sessions.findById.mockResolvedValue(
-          state === 'missing'
-            ? null
-            : Object.assign(new UserSession(), {
-                id: sessionId,
-                userId:
-                  state === 'different-user'
-                    ? '550e8400-e29b-41d4-a716-446655440099'
-                    : userId,
-                revokedAt: state === 'revoked' ? new Date() : null,
-                expiresAt: new Date(
-                  Date.now() + (state === 'expired' ? -1000 : 3600000),
-                ),
-              }),
+      it.each(['test', 'production'])(
+        'clears cookies with the same creation attributes in %s',
+        async (environment) => {
+          vi.stubEnv('NODE_ENV', environment);
+          const login = await request(app.getHttpServer())
+            .post('/api/v1/auth/login')
+            .send({ email: 'user@example.com', password })
+            .expect(200);
+          expectCookie(
+            login.headers['set-cookie'],
+            response.refreshToken,
+            response.expiresAt,
+          );
+          const accessToken = await tokens.signAccessToken(userId);
+          const result = await request(app.getHttpServer())
+            .post(`/api/v1/auth/${endpoint}`)
+            .set('Authorization', `Bearer ${accessToken}`)
+            .set('Cookie', `${REFRESH_COOKIE_NAME}=${response.refreshToken}`)
+            .expect(200);
+          expectClearedCookie(result.headers['set-cookie']);
+          const attributes = (cookie: string) =>
+            cookie
+              .split(';')
+              .map((part) => part.trim())
+              .filter((part) =>
+                /^(Path=|HttpOnly$|SameSite=|Secure$)/.test(part),
+              )
+              .sort();
+          expect(attributes(result.headers['set-cookie'][0])).toEqual(
+            attributes(login.headers['set-cookie'][0]),
+          );
+        },
+      );
+
+      it('keeps copied JWTs valid until their original expiry after clearing the browser cookie', async () => {
+        const copiedRefreshToken = response.refreshToken;
+        const copiedAccessToken = await tokens.signAccessToken(userId);
+        const originalClaims =
+          await tokens.verifyRefreshToken(copiedRefreshToken);
+        const result = await request(app.getHttpServer())
+          .post(`/api/v1/auth/${endpoint}`)
+          .set('Authorization', `Bearer ${copiedAccessToken}`)
+          .set('Cookie', `${REFRESH_COOKIE_NAME}=${copiedRefreshToken}`)
+          .expect(200);
+        expectClearedCookie(result.headers['set-cookie']);
+        await expect(
+          tokens.verifyRefreshToken(copiedRefreshToken),
+        ).resolves.toEqual(originalClaims);
+        await expect(
+          tokens.verifyAccessToken(copiedAccessToken),
+        ).resolves.toMatchObject({ sub: userId, tokenUse: 'access' });
+        auth.refresh.mockImplementation((token) => service.refresh(token));
+        const replay = await request(app.getHttpServer())
+          .post('/api/v1/auth/refresh')
+          .set('Cookie', `${REFRESH_COOKIE_NAME}=${copiedRefreshToken}`)
+          .expect(200);
+        expectCookie(
+          replay.headers['set-cookie'],
+          copiedRefreshToken,
+          response.expiresAt,
         );
-        const token = await tokens.signAccessToken(userId, sessionId);
+
+        await expect(
+          jwt.verifyAsync(copiedRefreshToken, {
+            clockTimestamp: originalClaims.exp,
+          }),
+        ).rejects.toMatchObject({ name: 'TokenExpiredError' });
+      });
+
+      it('rejects account IDs supplied in the request body', async () => {
+        const token = await tokens.signAccessToken(userId);
         await request(app.getHttpServer())
-          .post('/api/v1/auth/logout')
+          .post(`/api/v1/auth/${endpoint}`)
           .set('Authorization', `Bearer ${token}`)
+          .send({ userId: 'someone-else' })
+          .expect(400);
+      });
+    },
+  );
+
+  describe('refresh with real RSA JWT verification', () => {
+    beforeEach(() => {
+      auth.refresh.mockImplementation((token) => service.refresh(token));
+    });
+
+    it.each(['access-token', 'wrong-signature', 'expired'])(
+      'returns 401 and clears the refresh cookie for a %s JWT',
+      async (state) => {
+        const signer =
+          state === 'wrong-signature' ? makeTestJwt(otherTestJwtKeys) : jwt;
+        const token = await signer.signAsync(
+          {
+            sub: userId,
+            tokenUse: state === 'access-token' ? 'access' : 'refresh',
+          },
+          { expiresIn: state === 'expired' ? -1 : 3600 },
+        );
+        const result = await request(app.getHttpServer())
+          .post('/api/v1/auth/refresh')
+          .set('Cookie', `${REFRESH_COOKIE_NAME}=${token}`)
           .expect(401);
-        expect(auth.logout).not.toHaveBeenCalled();
+        expect(result.body.error.code).toBe('UNAUTHORIZED');
+        expectClearedCookie(result.headers['set-cookie']);
+        expect(users.findById).not.toHaveBeenCalled();
       },
     );
 
-    it('rejects user IDs supplied in the request body', async () => {
-      const token = await tokens.signAccessToken(userId, sessionId);
-      await request(app.getHttpServer())
-        .post('/api/v1/auth/logout')
-        .set('Authorization', `Bearer ${token}`)
-        .send({ userId: 'someone-else' })
-        .expect(400);
-      expect(auth.logout).not.toHaveBeenCalled();
-    });
-
-    it('preserves database failures as server errors', async () => {
-      sessions.findById.mockRejectedValueOnce(
-        new Error('private database details'),
+    it('rejects a currently banned user after verifying their refresh JWT', async () => {
+      users.findById.mockResolvedValueOnce(
+        toUserResponse(makeUser({ status: UserStatus.BANNED })),
       );
-      const token = await tokens.signAccessToken(userId, sessionId);
       const result = await request(app.getHttpServer())
-        .post('/api/v1/auth/logout')
-        .set('Authorization', `Bearer ${token}`)
-        .expect(500);
-      expect(result.body.error.code).toBe('INTERNAL_ERROR');
-      expect(JSON.stringify(result.body)).not.toContain('private');
-      expect(auth.logout).not.toHaveBeenCalled();
+        .post('/api/v1/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${response.refreshToken}`)
+        .expect(403);
+      expect(result.body.error.code).toBe('FORBIDDEN');
+      expectClearedCookie(result.headers['set-cookie']);
     });
   });
 
-  describe('revoke-refresh-token', () => {
-    it('revokes the session from the cookie and clears the same cookie path', async () => {
-      const result = await request(app.getHttpServer())
-        .post('/api/v1/auth/revoke-refresh-token')
-        .set('Cookie', 'refreshToken=raw-refresh-token')
-        .expect(200);
-      expect(auth.revokeByRefreshToken).toHaveBeenCalledWith(
-        'raw-refresh-token',
-      );
-      expect(result.body).toMatchObject({
-        success: true,
-        data: null,
-        error: null,
-      });
-      expectClearedCookie(result.headers['set-cookie']);
-    });
-
-    it('succeeds without an existing cookie', async () => {
-      const result = await request(app.getHttpServer())
-        .post('/api/v1/auth/revoke-refresh-token')
-        .expect(200);
-      expect(auth.revokeByRefreshToken).not.toHaveBeenCalled();
-      expectClearedCookie(result.headers['set-cookie']);
-    });
-
-    it('does not report success or clear the cookie if revocation fails', async () => {
-      auth.revokeByRefreshToken.mockRejectedValueOnce(
-        new Error('Database failed'),
-      );
-      const result = await request(app.getHttpServer())
-        .post('/api/v1/auth/revoke-refresh-token')
-        .set('Cookie', 'refreshToken=raw-token')
-        .expect(500);
-      expect(result.body.error.code).toBe('INTERNAL_ERROR');
-      expect(result.headers['set-cookie']).toBeUndefined();
-    });
-  });
-
-  it('does not clear the local cookie if logout fails', async () => {
-    auth.logout.mockRejectedValueOnce(new Error('Database failed'));
-    const token = await tokens.signAccessToken(userId, sessionId);
+  it('logs in using the real service and RSA fixture without persisting sessions', async () => {
+    auth.login.mockImplementation((dto) => service.login(dto));
     const result = await request(app.getHttpServer())
-      .post('/api/v1/auth/logout')
-      .set('Authorization', `Bearer ${token}`)
-      .expect(500);
-    expect(result.headers['set-cookie']).toBeUndefined();
+      .post('/api/v1/auth/login')
+      .send({ email: 'user@example.com', password })
+      .expect(200);
+    await expect(
+      tokens.verifyAccessToken(result.body.data.accessToken),
+    ).resolves.toMatchObject({ sub: userId, tokenUse: 'access' });
+    const cookie = (
+      result.headers['set-cookie'] as unknown as string[]
+    )[0].split(';')[0];
+    const token = cookie.slice(cookie.indexOf('=') + 1);
+    const claims = await tokens.verifyRefreshToken(token);
+    expectCookie(
+      result.headers['set-cookie'],
+      token,
+      new Date(claims.exp * 1000),
+    );
   });
 
   it('documents public token responses, cookie authentication and logout', () => {
@@ -528,9 +591,7 @@ describe('AuthController HTTP cookies', () => {
     expect(JSON.stringify(refresh?.responses['200'])).not.toContain(
       '"refreshToken"',
     );
-    expect(doc.paths['/api/v1/auth/logout']?.post?.security).toEqual([
-      { bearer: [] },
-    ]);
+    expect(doc.paths['/api/v1/auth/logout']?.post?.security ?? []).toEqual([]);
     expect(doc.components?.securitySchemes?.cookie).toMatchObject({
       in: 'cookie',
       name: 'refreshToken',
