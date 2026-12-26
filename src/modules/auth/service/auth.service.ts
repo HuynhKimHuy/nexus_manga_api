@@ -1,5 +1,4 @@
 import type { RefreshResult } from '../types/refresh.type.js';
-import type { AccessTokenResponse } from '../dto/access-token-response.dto.js';
 import { Injectable } from '@nestjs/common';
 import { BusinessException } from '../../../common/exceptions/business.exception.js';
 import { ErrorCode } from '../../../common/filter/errors/error-code.js';
@@ -11,9 +10,6 @@ import type { UserResponse } from '../../users/dto/user-response.dto.js';
 import type { LoginDto } from '../dto/login.dto.js';
 import type { LoginResult } from '../types/login.type.js';
 import { TokenService } from './token.service.js';
-import { SessionService } from './session.service.js';
-import { RefreshTokenRepo } from '../repositories/refresh-token.repo.js';
-import { SessionRepo } from '../repositories/session.repo.js';
 
 @Injectable()
 export class AuthService {
@@ -21,30 +17,7 @@ export class AuthService {
     private readonly userService: UserService,
     private readonly passwordHash: PasswordHashService,
     private readonly tokenService: TokenService,
-    private readonly sessionService: SessionService,
-    private readonly refreshTokenRepo: RefreshTokenRepo,
-    private readonly sessionRepo: SessionRepo,
   ) {}
-
-  //regisAcessToken
-  private async regisAccessToken(
-    userId: string,
-    sessionId: string,
-  ): Promise<AccessTokenResponse> {
-    return {
-      accessToken: await this.tokenService.signAccessToken(userId, sessionId),
-      tokenType: 'Bearer',
-      expiresIn: this.tokenService.getAccessTokenExpiresIn(),
-    };
-  }
-
-  async revokeByRefreshToken(rawToken: string): Promise<void> {
-    const tokenHash = this.tokenService.hashRefreshToken(rawToken);
-    const token = await this.refreshTokenRepo.findByHash(tokenHash);
-    if (!token) return;
-
-    await this.sessionRepo.revokeById(token.sessionId);
-  }
 
   async validateCredentials(dto: LoginDto): Promise<UserResponse> {
     const { email, password } = dto;
@@ -63,22 +36,32 @@ export class AuthService {
 
     return toUserResponse(user);
   }
+
   async login(dto: LoginDto): Promise<LoginResult> {
     const user = await this.validateCredentials(dto);
-    const session = await this.sessionService.createSession(user.id);
-    const tokens = await this.regisAccessToken(user.id, session.sessionId);
-
+    const accessToken = await this.tokenService.signAccessToken(user.id);
+    const refreshToken = await this.tokenService.signRefreshToken(user.id);
+    const claim = await this.tokenService.verifyRefreshToken(refreshToken);
     return {
-      response: { ...tokens, user },
-      refreshToken: session.refreshToken,
-      expiresAt: session.expiresAt,
+      response: {
+        accessToken,
+        tokenType: 'Bearer',
+        expiresIn: this.tokenService.getAccessTokenExpiresIn(),
+        user,
+      },
+      refreshToken,
+      expiresAt: new Date(claim.exp * 1000),
     };
   }
 
   async refresh(rawToken: string): Promise<RefreshResult> {
-    const session = await this.sessionService.rotateRefreshToken(rawToken);
+    const claim = await this.tokenService
+      .verifyRefreshToken(rawToken)
+      .catch(() => {
+        throw new BusinessException(ErrorCode.UNAUTHORIZED);
+      });
     const user = await this.userService
-      .findById(session.userId)
+      .findById(claim.sub)
       .catch((error: unknown) => {
         if (
           error instanceof BusinessException &&
@@ -93,13 +76,13 @@ export class AuthService {
     }
 
     return {
-      response: await this.regisAccessToken(user.id, session.sessionId),
-      refreshToken: session.refreshToken,
-      expiresAt: session.expiresAt,
+      response: {
+        accessToken: await this.tokenService.signAccessToken(user.id),
+        tokenType: 'Bearer',
+        expiresIn: this.tokenService.getAccessTokenExpiresIn(),
+      },
+      refreshToken: rawToken,
+      expiresAt: new Date(claim.exp * 1000),
     };
-  }
-
-  async logout(userId: string): Promise<void> {
-    await this.sessionRepo.revokeByUserId(userId);
   }
 }

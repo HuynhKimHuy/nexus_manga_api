@@ -4,7 +4,6 @@ import { apiSuccessResponseSchema } from '../../../common/response/api-response.
 import { applyDecorators } from '@nestjs/common';
 import {
   ApiForbiddenResponse,
-  ApiBearerAuth,
   ApiCookieAuth,
   ApiOkResponse,
   ApiOperation,
@@ -45,20 +44,21 @@ export function ApiLoginDocs() {
 export function ApiRefreshDocs() {
   return applyDecorators(
     ApiOperation({
-      summary: 'Rotate the refresh-token cookie and issue a new access token',
+      summary: 'Issue a new access token using the refresh-token cookie',
     }),
     ApiCookieAuth(),
     ApiOkResponse({
       standardSchema: apiSuccessResponseSchema(accessTokenResponseSchema),
       headers: {
         'Set-Cookie': {
-          description: 'Replaces the HttpOnly refreshToken cookie.',
+          description:
+            'Keeps the same HttpOnly refreshToken cookie and expiry.',
           schema: { type: 'string' },
         },
       },
     }),
     ApiUnauthorizedResponse({
-      description: 'Invalid, expired, revoked or reused refresh token',
+      description: 'Missing, invalid, expired or wrong-type refresh token',
       standardSchema: apiErrorResponseSchema,
     }),
     ApiForbiddenResponse({
@@ -71,10 +71,10 @@ export function ApiRefreshDocs() {
 export function ApiLogoutDocs() {
   return applyDecorators(
     ApiOperation({
-      summary: 'Log out all sessions for the authenticated user',
-      description: 'Clears the refresh-token cookie after revocation.',
+      summary: 'Clear the refresh-token cookie',
+      description:
+        'Clears the browser refresh-token cookie without requiring an access token or revoking issued JWTs. Copies remain valid until their original expiry.',
     }),
-    ApiBearerAuth(),
     ApiOkResponse({
       standardSchema: apiSuccessResponseSchema(z.null()),
       headers: {
@@ -84,19 +84,15 @@ export function ApiLogoutDocs() {
         },
       },
     }),
-    ApiUnauthorizedResponse({
-      description: 'Invalid access token or inactive session',
-      standardSchema: apiErrorResponseSchema,
-    }),
   );
 }
 
 export function ApiRevokeRefreshTokenDocs() {
   return applyDecorators(
     ApiOperation({
-      summary: 'Revoke the session owning the refresh-token cookie',
+      summary: 'Clear the refresh-token cookie',
       description:
-        'Missing or unknown cookies succeed without changing any sessions. Clears the refresh-token cookie.',
+        'Clears the browser refresh-token cookie without requiring valid credentials. Issued JWTs remain valid until their original expiry.',
     }),
     ApiOkResponse({
       standardSchema: apiSuccessResponseSchema(z.null()),
