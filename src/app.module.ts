@@ -20,6 +20,8 @@ import { User } from './modules/users/entities/user.entity.js';
 import { UserProfile } from './modules/users/entities/user-profile.entity.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { ChapterReadEventEntity } from './modules/reads/entities/chaper-read-event.entity.js';
+import { ReadsModule } from './modules/reads/reads.module.js';
 
 @Module({
   imports: [
@@ -41,7 +43,14 @@ import { AuthModule } from './modules/auth/auth.module.js';
         database: config.getOrThrow<string>('POSTGRES_DB'),
         synchronize: false,
         migrationsRun: false,
-        entities: [Genre, Mangas, Chapters, User, UserProfile],
+        entities: [
+          Genre,
+          Mangas,
+          Chapters,
+          User,
+          UserProfile,
+          ChapterReadEventEntity,
+        ],
       }),
     }),
     GenresModule,
@@ -50,6 +59,7 @@ import { AuthModule } from './modules/auth/auth.module.js';
     R2Module,
     UsersModule,
     AuthModule,
+    ReadsModule,
   ],
 
   controllers: [AppController],
