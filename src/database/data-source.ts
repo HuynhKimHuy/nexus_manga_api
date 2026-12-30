@@ -9,6 +9,7 @@ import { Mangas } from '../modules/mangas/entities/mangas.entity.js';
 import { Chapters } from '../modules/chapters/entities/chapters.entity.js';
 import { User } from '../modules/users/entities/user.entity.js';
 import { UserProfile } from '../modules/users/entities/user-profile.entity.js';
+import { ChapterReadEventEntity } from '../modules/reads/entities/chaper-read-event.entity.js';
 
 for (const path of envFilePaths) {
   if (existsSync(path)) {
@@ -27,7 +28,14 @@ export default new DataSource({
   password: env.POSTGRES_PASSWORD,
   database: env.POSTGRES_DB,
 
-  entities: [Genre, Mangas, Chapters, User, UserProfile],
+  entities: [
+    Genre,
+    Mangas,
+    Chapters,
+    User,
+    UserProfile,
+    ChapterReadEventEntity,
+  ],
   synchronize: false,
   migrationsRun: false,
 
