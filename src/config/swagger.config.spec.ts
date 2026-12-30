@@ -17,6 +17,8 @@ import { ChapterController } from '../modules/chapters/controllers/chapters.cont
 import { ChapterService } from '../modules/chapters/services/chapter.service.js';
 import { ChapterPagesController } from '../modules/chapters/controllers/chapter-pages.controller.js';
 import { ChapterPagesService } from '../modules/chapters/services/chapter-pages.service.js';
+import { ChapterReadEventController } from '../modules/reads/controllers/chapter-read-event.controller.js';
+import { ChapterReadEventService } from '../modules/reads/service/chapter-read-event.service.js';
 import { setupApp } from './app.config.js';
 import { setupSwagger } from './swagger.config.js';
 
@@ -32,6 +34,7 @@ describe('Swagger documentation', () => {
         GenresController,
         ChapterController,
         ChapterPagesController,
+        ChapterReadEventController,
       ],
       providers: [
         { provide: AppService, useValue: {} },
@@ -39,6 +42,7 @@ describe('Swagger documentation', () => {
         { provide: GenreService, useValue: {} },
         { provide: ChapterService, useValue: {} },
         { provide: ChapterPagesService, useValue: {} },
+        { provide: ChapterReadEventService, useValue: {} },
       ],
     }).compile();
     app = module.createNestApplication<INestApplication<App>>({
@@ -313,6 +317,27 @@ describe('Swagger documentation', () => {
     expect(
       document.paths['/api/v1/mangas/{id}/cover']?.post?.responses['201'],
     ).toBeDefined();
+  });
+
+  it('documents recording a chapter read with optional authentication and a counted result', () => {
+    const operation =
+      document.paths['/api/v1/mangas/{mangaId}/chapters/{chapterId}/read']
+        ?.post;
+    expect(operation?.description).toContain('30 minutes');
+    expect(operation?.responses['200']).toMatchObject({
+      content: {
+        'application/json': {
+          schema: {
+            properties: {
+              data: { properties: { counted: { type: 'boolean' } } },
+            },
+          },
+        },
+      },
+    });
+    for (const status of ['400', '401', '403', '404']) {
+      expect(operation?.responses[status]).toBeDefined();
+    }
   });
 
   it('keeps multipart documentation for cover, page batch, and CBZ import', () => {
