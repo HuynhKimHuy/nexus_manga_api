@@ -22,6 +22,8 @@ import { UsersModule } from './modules/users/users.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { ChapterReadEventEntity } from './modules/reads/entities/chaper-read-event.entity.js';
 import { ReadsModule } from './modules/reads/reads.module.js';
+import { MangaRatingEntity } from './modules/ratings/entities/manga-rating-entity.js';
+import { RatingsModule } from './modules/ratings/ratings.module.js';
 
 @Module({
   imports: [
@@ -50,6 +52,7 @@ import { ReadsModule } from './modules/reads/reads.module.js';
           User,
           UserProfile,
           ChapterReadEventEntity,
+          MangaRatingEntity,
         ],
       }),
     }),
@@ -60,6 +63,7 @@ import { ReadsModule } from './modules/reads/reads.module.js';
     UsersModule,
     AuthModule,
     ReadsModule,
+    RatingsModule,
   ],
 
   controllers: [AppController],

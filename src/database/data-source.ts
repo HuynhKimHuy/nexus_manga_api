@@ -10,6 +10,7 @@ import { Chapters } from '../modules/chapters/entities/chapters.entity.js';
 import { User } from '../modules/users/entities/user.entity.js';
 import { UserProfile } from '../modules/users/entities/user-profile.entity.js';
 import { ChapterReadEventEntity } from '../modules/reads/entities/chaper-read-event.entity.js';
+import { MangaRatingEntity } from '../modules/ratings/entities/manga-rating-entity.js';
 
 for (const path of envFilePaths) {
   if (existsSync(path)) {
@@ -35,6 +36,7 @@ export default new DataSource({
     User,
     UserProfile,
     ChapterReadEventEntity,
+    MangaRatingEntity,
   ],
   synchronize: false,
   migrationsRun: false,
